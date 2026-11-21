@@ -78,6 +78,7 @@
 #[cfg(feature = "async")]
 mod asynchronous;
 mod hooks;
+mod screen_reader;
 mod status;
 #[cfg(feature = "async")]
 mod stream;
@@ -118,6 +119,7 @@ use crate::{
     translate_event,
 };
 use hooks::FrameHooks;
+use screen_reader::{ScreenReaderSink, SinkBackend};
 use status::{RunnerStatus, StatusSession};
 
 /// Receives a frame's root view for painting.
@@ -608,6 +610,7 @@ pub struct Runner {
     hooks: FrameHooks,
     color_depth: Option<crate::term::capabilities::ColorDepth>,
     status: RunnerStatus,
+    screen_reader: crate::access::ScreenReader,
 }
 
 impl Runner {
@@ -642,6 +645,7 @@ impl Runner {
             text_selection: true,
             hooks: FrameHooks::default(),
             color_depth: None,
+            screen_reader: crate::access::ScreenReader::default(),
         }
     }
 
@@ -838,6 +842,19 @@ impl Runner {
         CrosstermBackend::new(io::stdout()).with_color_depth(depth)
     }
 
+    /// Choose whether to speak to a screen reader instead of painting cells.
+    ///
+    /// The default, [`ScreenReader::Auto`](crate::access::ScreenReader::Auto),
+    /// follows the `TUIKA_SCREEN_READER` environment variable, so a user can
+    /// turn the mode on for any app. While it is active the configured screen
+    /// mode and session policy are set aside: the run stays on the main
+    /// screen with the cursor visible, paints off screen, and writes only what
+    /// changed as plain lines. See [`crate::access`].
+    pub fn with_screen_reader(mut self, screen_reader: crate::access::ScreenReader) -> Self {
+        self.screen_reader = screen_reader;
+        self
+    }
+
     fn selects_text(&self) -> bool {
         self.text_selection
             && self.session_config.map_or_else(
@@ -928,6 +945,7 @@ impl Runner {
             &mut events,
             None,
             &status,
+            None,
             |_| Ok(()),
         )
     }
@@ -943,6 +961,9 @@ impl Runner {
         F: FrameSource,
         B: Backend<Error = io::Error>,
     {
+        if self.screen_reader.is_active() {
+            return self.run_screen_reader(theme, frames);
+        }
         let mode = self.config.screen_mode;
         let split = !mode.is_alternate();
         let _session = if let Some(config) = self.session_config {
@@ -971,6 +992,7 @@ impl Runner {
             &mut CrosstermEvents,
             graphics,
             &status,
+            None,
             |copied| {
                 if let Some(graphics) = graphics {
                     graphics.finish_frame()?;
@@ -994,6 +1016,35 @@ impl Runner {
         result
     }
 
+    /// Screen-reader mode: the same loop over an off-screen terminal, with
+    /// each frame's changes spoken to stdout. No graphics and no clipboard
+    /// copy — neither means anything as speech.
+    fn run_screen_reader<F: FrameSource>(&self, theme: &Theme, frames: &mut F) -> io::Result<()> {
+        let _session = TerminalSession::enter_config(screen_reader::session_config())?;
+        let mut terminal = Terminal::with_options(
+            SinkBackend,
+            TerminalOptions {
+                viewport: crate::term::terminal::Viewport::Fullscreen,
+            },
+        )?;
+        let reader = ScreenReaderSink::new(io::stdout());
+        // No program-status report either: it is an escape sequence, and the
+        // narrator owns stdout.
+        let status = self.status.session(false);
+        let result = self.drive(
+            &mut terminal,
+            theme,
+            frames,
+            &mut CrosstermEvents,
+            None,
+            &status,
+            Some(&reader),
+            |_| Ok(()),
+        );
+        let finished = reader.finish();
+        result.and(finished)
+    }
+
     /// The loop shared by every entry point: no session, no terminal
     /// construction, no cleanup — those belong to whoever owns the terminal.
     #[allow(clippy::too_many_arguments)]
@@ -1005,6 +1056,7 @@ impl Runner {
         events: &mut E,
         graphics: Option<&FrameGraphics>,
         status: &StatusSession<'_>,
+        reader: Option<&ScreenReaderSink>,
         mut finish_frame: Finish,
     ) -> Result<(), Er>
     where
@@ -1013,9 +1065,10 @@ impl Runner {
         E: EventSource<Er>,
         Finish: FnMut(Option<String>) -> Result<(), Er>,
     {
-        let split = !self.config.screen_mode.is_alternate();
+        // A screen-reader run never pins a footer: nothing is painted on screen.
+        let split = reader.is_none() && !self.config.screen_mode.is_alternate();
         let mut core = RunnerCore::new();
-        let mut selection = RunnerSelection::new(self.selects_text());
+        let mut selection = RunnerSelection::new(reader.is_none() && self.selects_text());
         let mut last_tick = self.clock.now();
 
         if split {
@@ -1033,6 +1086,7 @@ impl Runner {
                 frames,
                 frame,
                 graphics,
+                reader,
                 &mut selection,
                 &self.hooks,
             )?;
@@ -1062,6 +1116,13 @@ impl Runner {
                 if self.scrollback.flush(terminal, theme)? {
                     core.request_redraw();
                     schedule_redraw(&mut redraw_at, now);
+                }
+            } else if let Some(reader) = reader {
+                // Published blocks are spoken whole, once, as they would have
+                // been committed above a footer.
+                if !self.scrollback.is_empty() {
+                    let width = terminal.size()?.width;
+                    reader.announce(&self.scrollback.take_documents(width, theme));
                 }
             } else {
                 self.scrollback.clear();
@@ -1093,6 +1154,7 @@ impl Runner {
                         frames,
                         frame,
                         graphics,
+                        reader,
                         &mut selection,
                         &self.hooks,
                     )?;
@@ -1162,12 +1224,14 @@ impl Runner {
 /// here: both target the process's own stdout, which only an entry point that
 /// owns the terminal may write to. `draw` reports the copied text and lets the
 /// caller decide.
+#[allow(clippy::too_many_arguments)]
 fn draw<F, B, Er>(
     terminal: &mut Terminal<B>,
     theme: &Theme,
     frames: &mut F,
     frame: u64,
     graphics: Option<&FrameGraphics>,
+    reader: Option<&ScreenReaderSink>,
     selection: &mut RunnerSelection,
     hooks: &FrameHooks,
 ) -> Result<Option<String>, Er>
@@ -1182,6 +1246,10 @@ where
         let area = terminal_frame.area();
         let ctx = graphics.map_or_else(|| RenderCtx::new(theme), |g| g.render_context(theme));
         let started = hooks.begin_frame();
+        let ctx = match reader {
+            Some(reader) => reader.install(ctx),
+            None => ctx,
+        };
         frames.frame(frame, &mut |root| {
             paint_with_context_and_selection(
                 terminal_frame.buffer_mut(),
@@ -1193,6 +1261,9 @@ where
             );
         });
         paint = started.elapsed();
+        if let Some(reader) = reader {
+            reader.capture(terminal_frame.buffer_mut());
+        }
         copied = selection.finish_frame(terminal_frame.buffer_mut(), area, theme, &selection_frame);
         // Last, so the inspector sits over the selection highlight too and its
         // own cells never land in copied text.
@@ -1506,6 +1577,7 @@ mod tests {
                 &mut frames,
                 n,
                 Some(&graphics),
+                None,
                 &mut selection,
                 &FrameHooks::default(),
             )
@@ -1663,6 +1735,78 @@ mod tests {
             .unwrap();
         assert_eq!(terminal.viewport(), Viewport::Inline(4));
         assert_eq!(frames.get(), 2);
+    }
+
+    #[derive(Clone, Default)]
+    struct SharedOut(std::rc::Rc<std::cell::RefCell<Vec<u8>>>);
+
+    impl Write for SharedOut {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.borrow_mut().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_screen_reader_run_speaks_changes_and_published_blocks_only() {
+        let runner = Runner::new(RunnerConfig {
+            screen_mode: ScreenMode::split_footer(2),
+            ..RunnerConfig::default()
+        });
+        let scrollback = runner.scrollback();
+        let mut terminal = Terminal::with_options(
+            TestBackend::new(20, 4),
+            TerminalOptions {
+                viewport: Viewport::Fullscreen,
+            },
+        )
+        .unwrap();
+        let out = SharedOut::default();
+        let reader = ScreenReaderSink::new(out.clone());
+        let status = runner.status.session(false);
+        let mut count = 0u32;
+        runner
+            .drive(
+                &mut terminal,
+                &Theme::default(),
+                &mut from_fn(
+                    &mut count,
+                    |count, _| element(Text::raw(format!("count {count}"))),
+                    |count, signal| match signal {
+                        Signal::Event(Event::Key(key)) if key.code == KeyCode::Esc => {
+                            UpdateResult::Exit
+                        }
+                        Signal::Event(Event::Key(_)) => {
+                            *count += 1;
+                            scrollback.write_lines(vec![crate::text::Line::from("published")]);
+                            UpdateResult::Dirty
+                        }
+                        _ => UpdateResult::Clean,
+                    },
+                ),
+                &mut scripted_events([
+                    key_event(KeyCode::Char('+')),
+                    key_event(KeyCode::Char('+')),
+                    key_event(KeyCode::Esc),
+                ]),
+                None,
+                &status,
+                Some(&reader),
+                |_: Option<String>| Ok::<(), std::convert::Infallible>(()),
+            )
+            .unwrap();
+        reader.finish().unwrap();
+        // A published block is spoken before the frame that follows it, the
+        // order a split footer commits them in.
+        let spoken = String::from_utf8(out.0.borrow().clone()).unwrap();
+        assert_eq!(
+            spoken,
+            "count 0\r\npublished\r\ncount 1\r\npublished\r\ncount 2\r\n"
+        );
     }
 
     /// Two bordered panels side by side, each with its own text.
