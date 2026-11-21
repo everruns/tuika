@@ -793,6 +793,20 @@ impl TextAreaState {
         ))
     }
 
+    /// Whether the cursor sits on the first and on the last *visual* row, as
+    /// of the last render's width (logical rows before any render). History
+    /// recall uses this so Up and Down only leave the text from its edges.
+    pub(crate) fn cursor_on_edge_rows(&self) -> (bool, bool) {
+        let width = match self.view.get().area.width {
+            0 => u16::MAX,
+            width => width,
+        };
+        let lines = &self.input.lines;
+        let rows = wrap_visual_rows(lines, width).len();
+        let (vrow, _) = visual_cursor_at(lines, self.input.row, self.input.col, width);
+        (vrow == 0, usize::from(vrow) + 1 >= rows)
+    }
+
     /// The first visible visual row as of the last render.
     pub fn scroll_top(&self) -> usize {
         self.view.get().top

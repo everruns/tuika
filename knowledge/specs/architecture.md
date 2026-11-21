@@ -406,6 +406,14 @@ place a borrowed view mutates state, chosen so a host never has to thread a
 size into `handle`. The clipboard stays the host's: the state returns selected
 text and never writes to the terminal.
 
+`InputHistory` stands in front of an input rather than inside one: it takes Up,
+Down, and `Ctrl+R` only when they mean history (from the input's edge rows, or
+during a search) and forwards everything else, so the same history serves the
+one-line, composer, and editor states through `HistoryTarget`. Persistence is a
+`HistoryStore` the host implements, because where a prompt log lives (a file
+per project, a database, nowhere) is an application decision and tuika does no
+file I/O.
+
 `Viewport` follows the same host-state rule as `Scroll`: offsets live in
 `ScrollState`, while the view owns only an ephemeral child and declared content
 extent. Its scratch buffer covers only the visible source rectangle, even when

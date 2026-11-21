@@ -34,6 +34,12 @@ described in the release process begins with the entry below.
   mouse click/drag/Shift+click selection and wheel scrolling, optional line
   numbers, and syntax colouring through the `Highlighter` trait.
   `TextAreaState` implements `InputTarget`. New `TextPos` alias.
+- `InputHistory`: prompt history for `TextInputState`, `TextAreaState`, and
+  `SingleLineInputState` (through the new `HistoryTarget` trait). Up and Down
+  recall entries from the input's edge rows and restore the draft past the
+  newest; `Ctrl+R` starts a reverse incremental search (`Ctrl+R`/`Ctrl+S` step,
+  `Enter` keeps, `Esc`/`Ctrl+G` restores). Persistence goes through a
+  host-implemented `HistoryStore`.
 - `term::program_resume`: the OSC 7577 Program Resume Protocol. `Reporter`
   tells a terminal that restores panes (such as Rex) which command would bring
   the program back, signing each report with the token from `OSC7577_TOKEN`
