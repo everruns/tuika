@@ -119,6 +119,11 @@ asks for keys (`keys_for`, `search_commands` — the only methods that need
 `C: PartialEq`). Search reuses the completion popup's fuzzy ranking so every
 searchable surface in tuika orders a query the same way.
 
+The command palette (`components::Prompt::commands`) is the catalog's first
+reader: it turns each `CommandInfo` into a pick row with its live keys and
+answers with the id, so the palette never needs the command type to be
+displayable or comparable beyond what `keys_for` already asks.
+
 ### Diagnostics are static, and overrides are not errors
 
 `diagnostics` reasons over gates rather than current data: two layers can be

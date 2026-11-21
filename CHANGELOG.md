@@ -172,6 +172,13 @@ original text, while keeping the selection anchored to content.
   Notification text is bounded and strips terminal controls. The focus guard
   restores reporting on errors and early returns. Hosts own consent, focus,
   unread state and deduplication; unsupported terminals keep the in-app fallback.
+- `Prompt` + `PromptPanel`, a modal input or pick prompt on Rex's
+  `ui.input` / `ui.pick` model: title, placeholder, starting value, confirm
+  label, and timeout; `PromptItem`s with subtitle, icon, detail, and keywords;
+  `multiple()` with pre-ticked items; `allow_other()` free-text answers; and a
+  fixed `NoAnswer` reason (`Cancelled`, `Timeout`). `Prompt::commands` is a
+  command palette over the keymap catalog, and `Prompt::source` adds more item
+  sources. New `prompt` gallery scene.
 - Keymap key modes: bind inside a mode with `"resize/left"` (or
   `Layer::mode`), then `Keymap::enter_mode` / `enter_mode_once` /
   `exit_mode` / `exit_all_modes` drive a mode stack checked newest first.

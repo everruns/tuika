@@ -253,6 +253,11 @@ on the title ranks first, then the id, keywords, category, and description.
 `keys_for` lists the active keys for one command. Registering an id twice
 replaces the earlier entry.
 
+The catalog is what the command palette reads: `Prompt::commands(title,
+&keymap)` builds a pick prompt with one row per command, showing its current
+keys, and answers with the command id. See
+[`Prompt`](components/interactive.md#prompt--promptpanel).
+
 ## Diagnostics and the dump
 
 Some binding mistakes only show up as a key that silently does nothing.
