@@ -1,5 +1,14 @@
 # Knowledge Log
 
+## 2026-11-29
+
+- **Follow the OS dark/light setting**
+  - The runners can switch between a light and a dark theme on the terminal's
+    mode 2031 reports. Because the reports arrive among keystrokes and
+    crossterm stalls on them, input goes through a tuika-owned decoder while
+    following. See [Out-of-band escapes](specs/out-of-band.md) and
+    [Theming and styling](specs/styling.md).
+
 ## 2026-11-26
 
 - **Program resume (OSC 7577)**
@@ -48,7 +57,6 @@ minor release for the accumulated public API changes.
     image id, so pictures scroll, clip, and sit under overlays like text, and
     tmux works through passthrough. Ids are assigned at record time and
     survive `invalidate`. See [Image rendering](specs/images.md).
-
 - **Probe Kitty keyboard support**
   - The startup probe also asks `CSI ? u`; its answer, not the environment,
     decides `Capabilities::kitty_keyboard`. The fence is now DA1's CSI final

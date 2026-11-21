@@ -15,6 +15,17 @@ described in the release process begins with the entry below.
 
 ### Added
 
+- Follow the OS dark/light setting while the app runs. `Runner` and
+  `AsyncRunner` gained `follow_color_scheme(light, dark)`, which subscribes to
+  the terminal's color-scheme reports (mode 2031: kitty, Ghostty, Contour, foot,
+  recent WezTerm) and repaints with the matching theme as the desktop flips, and
+  `color_scheme()`, a `Live<Option<ColorScheme>>` the host can read or set. New
+  module `tuika::term::color_scheme` (`ColorScheme`, `parse_report`,
+  `from_background`, and the `SUBSCRIBE`/`UNSUBSCRIBE`/`QUERY` sequences). While
+  following, the runner reads input with its own decoder, because crossterm
+  holds every key after a report it does not recognise; reports are followed on
+  the alternate screen only. New example:
+  `color_scheme`.
 - `TextArea` + `TextAreaState`: a multi-line editor on the `TextInputState`
   buffer, with Shift-extended selection (`selection`, `selected_text`, `cut`,
   `select_all`), undo and redo that group typing by word and restore the
