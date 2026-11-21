@@ -605,3 +605,103 @@ pub(crate) fn scene_prompt(frame: u64, _theme: &Theme) -> Element {
         }
     }
 }
+
+/// The `TextChip` scene: a long paste collapses to a chip, a completed mention
+/// becomes one, and both expand again in what gets submitted.
+pub(crate) fn scene_text_chips(frame: u64, theme: &Theme) -> Element {
+    let log: String = (0..120)
+        .map(|i| {
+            format!(
+                "2026-11-21T02:{:02}:00Z worker-{i} retry budget exhausted\n",
+                i % 60
+            )
+        })
+        .collect();
+    #[derive(Clone)]
+    enum Step {
+        Type(char),
+        Paste,
+        Mention,
+        Submit,
+    }
+    let mut script: Vec<(Step, u64)> = Vec::new();
+    for ch in "why does this fail? ".chars() {
+        script.push((Step::Type(ch), 1));
+    }
+    script.push((Step::Paste, 16));
+    for ch in " see @wor".chars() {
+        script.push((Step::Type(ch), 2));
+    }
+    script.push((Step::Mention, 16));
+    script.push((Step::Submit, 40));
+
+    let total: u64 = script.iter().map(|(_, hold)| hold).sum::<u64>() + 6;
+    let mut budget = frame % total;
+    let mut state = TextAreaState::new();
+    state.set_paste_chip_threshold(Some(200));
+    let mut submitted: Option<String> = None;
+    for (step, hold) in &script {
+        if budget == 0 {
+            break;
+        }
+        match step {
+            Step::Type(c) => {
+                let _ = state.handle(&Event::Key(Key::new(KeyCode::Char(*c))));
+            }
+            Step::Paste => {
+                let _ = state.handle(&Event::Paste(log.clone()));
+            }
+            Step::Mention => {
+                if let Some(token) = state.active_token(&[Trigger::new('@')]) {
+                    state.replace_token_with_chip(
+                        &token,
+                        "@worker.rs",
+                        "@crates/queue/src/worker.rs",
+                    );
+                    state.insert_char(' ');
+                }
+            }
+            Step::Submit => submitted = Some(state.text()),
+        }
+        budget = budget.saturating_sub(*hold);
+    }
+
+    let footer = match &submitted {
+        Some(text) => {
+            let first = text.lines().next().unwrap_or_default();
+            format!(
+                " ⏎ submits {} chars, {} lines: {}…",
+                text.chars().count(),
+                text.lines().count(),
+                first.chars().take(28).collect::<String>()
+            )
+        }
+        None => format!(
+            " {} chip(s) · submits {} chars",
+            state.chips().len(),
+            state.text().chars().count()
+        ),
+    };
+    let cursor_style = Style::default().add_modifier(Modifier::REVERSED);
+    let editor = DrawView::new(
+        move |area, surface: &mut Surface<'_>, ctx: &RenderCtx<'_>| {
+            TextArea::new(&state)
+                .placeholder("Ask anything…", Style::default().fg(ctx.theme.dim))
+                .render(area, surface, ctx);
+            if let Some((x, y)) = state.cursor_screen() {
+                let symbol = surface.buffer_mut()[(x, y)].symbol().to_string();
+                surface.set_string(x, y, &symbol, cursor_style);
+            }
+        },
+    );
+    view! {
+        col {
+            fixed(4) {
+                boxed(title = Line::from(Span::styled(" prompt ", theme.accent_style()))) {
+                    node(editor)
+                }
+            }
+            fixed(1) { node(Text::new(vec![Line::from(Span::styled(footer, Style::default().fg(theme.muted)))])) }
+        }
+    }
+}

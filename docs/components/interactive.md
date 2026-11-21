@@ -639,6 +639,28 @@ view! {
 if let Some((x, y)) = state.cursor_screen() { /* place the terminal cursor */ }
 ```
 
+#### Chips: long pastes, mentions, file references
+
+A `TextChip` is an atomic span: it shows a label, the cursor steps over it and
+Backspace deletes it as one character, and `text()` expands it back to its full
+content, so the host submits exactly what was pasted or referenced. Set
+`set_paste_chip_threshold(Some(n))` and any paste over `n` characters becomes a
+`[Pasted 4,312 chars]` chip. `insert_chip(label, content)` and
+`replace_token_with_chip` let a completed `@mention` show a short name but submit
+a full path. Undo, selection, and copy all work on chips like on text, and copied
+text carries the content. `display_text()` returns what is drawn.
+
+<img src="../demos/text_chips.gif" width="880" alt="TextChip demo">
+
+```rust
+let mut state = TextAreaState::new();
+state.set_paste_chip_threshold(Some(1_000));
+if let Some(token) = state.active_token(&[Trigger::new('@')]) {
+    state.replace_token_with_chip(&token, "@worker.rs", "@crates/queue/src/worker.rs");
+}
+let submitted = state.text(); // chips expanded
+```
+
 ### `InputHistory`
 
 Prompt history in front of any text input (`TextInputState`, `TextAreaState`,

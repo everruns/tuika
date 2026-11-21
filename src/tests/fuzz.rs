@@ -494,6 +494,8 @@ proptest! {
         use crate::components::{TextArea, TextAreaState};
         let theme = crate::style::Theme::default();
         let mut state = TextAreaState::from_text(&seed);
+        // Long pastes become chips, so chip layout and undo are fuzzed too.
+        state.set_paste_chip_threshold(Some(8));
         let _ = crate::testing::render(&TextArea::new(&state).line_numbers(true), 9, 4, &theme);
         for event in &events {
             let _ = state.handle(event);

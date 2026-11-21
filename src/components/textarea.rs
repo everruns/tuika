@@ -17,12 +17,13 @@
 //! Up/Down across *wrapped* rows work without the host threading a size into
 //! every call.
 
+use std::borrow::Cow;
 use std::cell::Cell;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use super::textinput::{
     TextInputState, TextSpan, Token, Trigger, VisualRow, grapheme_boundaries,
-    grapheme_boundary_at_or_before, visual_cursor_at, wrap_visual_rows,
+    grapheme_boundary_at_or_before, visual_cursor_at_with, wrap_visual_rows_with,
 };
 use crate::event::{Event, InputOutcome, Key, KeyCode, Mouse, MouseButton, MouseKind};
 use crate::geometry::{Rect, Size};
@@ -40,6 +41,47 @@ const DEFAULT_UNDO_LIMIT: usize = 500;
 
 /// Rows a mouse wheel notch scrolls.
 const WHEEL_ROWS: usize = 3;
+
+/// Chips are stored in the buffer as one char each from Supplementary Private
+/// Use Area-B, which fonts and input methods leave alone (Nerd Font icons live
+/// in Area-A). A char from this plane that the user types or pastes is replaced
+/// with U+FFFD, so it can never be mistaken for a chip.
+const CHIP_FIRST: u32 = 0x10_0000;
+const CHIP_LAST: u32 = 0x10_FFFD;
+
+fn is_chip_char(c: char) -> bool {
+    (CHIP_FIRST..=CHIP_LAST).contains(&u32::from(c))
+}
+
+/// Replace chip-plane chars in user text, so input cannot forge a chip.
+fn sanitize(text: &str) -> Cow<'_, str> {
+    if text.chars().any(is_chip_char) {
+        Cow::Owned(
+            text.chars()
+                .map(|c| if is_chip_char(c) { '\u{FFFD}' } else { c })
+                .collect(),
+        )
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+/// An atomic span in a [`TextAreaState`]: shown as `label`, edited as one
+/// character, and expanded to `content` by [`TextAreaState::text`].
+///
+/// A long paste becomes one (`[Pasted 4,312 chars]`) when
+/// [`set_paste_chip_threshold`](TextAreaState::set_paste_chip_threshold) is
+/// set; a host inserts its own for mentions and file references with
+/// [`insert_chip`](TextAreaState::insert_chip).
+///
+/// ![text chips demo](https://raw.githubusercontent.com/everruns/tuika/main/docs/demos/text_chips.gif)
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextChip {
+    /// What the chip shows.
+    pub label: String,
+    /// What the chip stands for in [`TextAreaState::text`].
+    pub content: String,
+}
 
 /// What kind of edit an undo entry records; consecutive edits of the same
 /// typing kind merge into one entry so undo steps by word, not by keystroke.
@@ -131,6 +173,12 @@ pub struct TextAreaState {
     /// A left-button drag that started inside the text is in progress.
     dragging: bool,
     view: Cell<ViewMemo>,
+    /// Chips by their buffer char. Entries outlive deletion so undo can bring
+    /// a chip back; [`clear_history`](Self::clear_history) prunes them.
+    chips: BTreeMap<char, TextChip>,
+    next_chip: u32,
+    /// Pastes longer than this many chars become a chip.
+    paste_chip_threshold: Option<usize>,
 }
 
 impl Default for TextAreaState {
@@ -155,13 +203,16 @@ impl TextAreaState {
                 follow: true,
                 ..ViewMemo::default()
             }),
+            chips: BTreeMap::new(),
+            next_chip: CHIP_FIRST,
+            paste_chip_threshold: None,
         }
     }
 
     /// Seed from `text`, cursor at the end, with an empty history.
     pub fn from_text(text: &str) -> Self {
         let mut state = Self::new();
-        state.input.set_text(text);
+        state.input.set_text(&sanitize(text));
         state
     }
 
@@ -171,9 +222,135 @@ impl TextAreaState {
         &self.input
     }
 
-    /// The full text, logical lines joined with `\n`.
+    /// The full text, logical lines joined with `\n`, with every chip expanded
+    /// to its content — what a host submits.
     pub fn text(&self) -> String {
-        self.input.text()
+        self.expand(&self.input.text())
+    }
+
+    /// The text with each chip shown as its label, as it is drawn.
+    pub fn display_text(&self) -> String {
+        self.input.text().chars().fold(String::new(), |mut out, c| {
+            match self.chips.get(&c) {
+                Some(chip) => out.push_str(&chip.label),
+                None => out.push(c),
+            }
+            out
+        })
+    }
+
+    fn expand(&self, raw: &str) -> String {
+        if !raw.chars().any(is_chip_char) {
+            return raw.to_string();
+        }
+        raw.chars().fold(String::new(), |mut out, c| {
+            match self.chips.get(&c) {
+                Some(chip) => out.push_str(&chip.content),
+                None => out.push(c),
+            }
+            out
+        })
+    }
+
+    // ---- chips -----------------------------------------------------------
+
+    /// Insert an atomic chip at the cursor, replacing the selection: drawn as
+    /// `label`, moved over and deleted as one character, and expanded to
+    /// `content` by [`text`](Self::text). Returns `false`, inserting `content`
+    /// as plain text instead, once the chip space (about a million per state)
+    /// is spent.
+    pub fn insert_chip(&mut self, label: impl Into<String>, content: impl Into<String>) -> bool {
+        let content = content.into();
+        let Some(id) = char::from_u32(self.next_chip).filter(|_| self.next_chip <= CHIP_LAST)
+        else {
+            self.insert_str(&content);
+            return false;
+        };
+        self.next_chip += 1;
+        self.chips.insert(
+            id,
+            TextChip {
+                label: label.into(),
+                content,
+            },
+        );
+        if self.selection().is_some() {
+            self.coalesce = false;
+        }
+        self.replace_selection_with(EditKind::Other, |input| input.insert_char(id));
+        true
+    }
+
+    /// Replace `token` with a chip — a completed `@mention` that shows a short
+    /// name but submits a full path, say.
+    pub fn replace_token_with_chip(
+        &mut self,
+        token: &Token,
+        label: impl Into<String>,
+        content: impl Into<String>,
+    ) {
+        if token.row >= self.input.lines.len() {
+            return;
+        }
+        self.replace_token(token, "");
+        self.insert_chip(label, content);
+    }
+
+    /// The chips in the buffer, in reading order, with their positions.
+    pub fn chips(&self) -> Vec<(TextPos, &TextChip)> {
+        let mut out = Vec::new();
+        for (row, line) in self.input.lines.iter().enumerate() {
+            for (col, c) in line.chars().enumerate() {
+                if let Some(chip) = self.chips.get(&c) {
+                    out.push(((row, col), chip));
+                }
+            }
+        }
+        out
+    }
+
+    /// Turn pastes longer than `chars` characters into a `[Pasted N chars]`
+    /// chip instead of inserting them, or `None` (the default) to always
+    /// insert. The pasted text comes back in full from [`text`](Self::text).
+    pub fn set_paste_chip_threshold(&mut self, chars: Option<usize>) {
+        self.paste_chip_threshold = chars;
+    }
+
+    /// Insert pasted text, as a chip when it is over the paste threshold.
+    pub fn paste(&mut self, text: &str) {
+        let count = text.chars().count();
+        if self.paste_chip_threshold.is_some_and(|limit| count > limit) {
+            let text = sanitize(text).into_owned();
+            self.insert_chip(format!("[Pasted {} chars]", group_thousands(count)), text);
+        } else {
+            self.insert_str(text);
+        }
+    }
+
+    /// The display label for a one-char grapheme that is a chip.
+    fn chip_label<'s>(&'s self) -> impl Fn(&str) -> Option<&'s str> + 's {
+        move |grapheme: &str| {
+            let mut chars = grapheme.chars();
+            let c = chars.next()?;
+            if chars.next().is_some() {
+                return None;
+            }
+            self.chips.get(&c).map(|chip| chip.label.as_str())
+        }
+    }
+
+    fn wrap(&self, width: u16) -> Vec<VisualRow<'_>> {
+        wrap_visual_rows_with(&self.input.lines, width, &self.chip_label())
+    }
+
+    fn visual_cursor(&self, width: u16) -> (u16, u16) {
+        visual_cursor_at_with(
+            &self.input.lines,
+            self.input.row,
+            self.input.col,
+            width,
+            &self.chip_label(),
+        )
     }
 
     /// Whether the buffer is a single empty line.
@@ -221,7 +398,7 @@ impl TextAreaState {
     /// clipboard).
     pub fn selected_text(&self) -> Option<String> {
         let (start, end) = self.selection()?;
-        Some(text_between(&self.input.lines, start, end))
+        Some(self.expand(&text_between(&self.input.lines, start, end)))
     }
 
     /// Select from `anchor` to `cursor` (both clamped into the buffer), leaving
@@ -302,10 +479,21 @@ impl TextAreaState {
 
     /// Forget all undo and redo history — after a submit, typically, so the
     /// next draft does not undo into the last one.
+    ///
+    /// Chips no longer in the buffer are dropped with it, since no undo can
+    /// bring them back.
     pub fn clear_history(&mut self) {
         self.undo.clear();
         self.redo.clear();
         self.coalesce = false;
+        let live: std::collections::BTreeSet<char> = self
+            .input
+            .lines
+            .iter()
+            .flat_map(|line| line.chars())
+            .filter(|c| is_chip_char(*c))
+            .collect();
+        self.chips.retain(|c, _| live.contains(c));
     }
 
     /// Cap the number of undo steps kept (at least one). Older steps are
@@ -328,7 +516,8 @@ impl TextAreaState {
     /// Replace all text as one undoable edit; cursor moves to the end.
     pub fn set_text(&mut self, text: &str) {
         let last = self.input.lines.len() - 1;
-        self.apply(EditKind::Other, (0, last), |input| input.set_text(text));
+        let text = sanitize(text);
+        self.apply(EditKind::Other, (0, last), |input| input.set_text(&text));
     }
 
     /// Clear to a single empty line as one undoable edit.
@@ -347,6 +536,7 @@ impl TextAreaState {
 
     /// Insert one char at the cursor, replacing the selection.
     pub fn insert_char(&mut self, ch: char) {
+        let ch = if is_chip_char(ch) { '\u{FFFD}' } else { ch };
         let kind = if ch == '\n' {
             EditKind::Other
         } else {
@@ -370,7 +560,8 @@ impl TextAreaState {
         if text.is_empty() && self.selection().is_none() {
             return;
         }
-        self.replace_selection_with(EditKind::Other, |input| input.insert_str(text));
+        let text = sanitize(text);
+        self.replace_selection_with(EditKind::Other, |input| input.insert_str(&text));
     }
 
     /// Insert a newline at the cursor, replacing the selection.
@@ -448,8 +639,9 @@ impl TextAreaState {
             return;
         }
         self.anchor = None;
+        let replacement = sanitize(replacement);
         self.apply(EditKind::Other, (token.row, token.row), |input| {
-            input.replace_token(token, replacement)
+            input.replace_token(token, &replacement)
         });
     }
 
@@ -670,13 +862,13 @@ impl TextAreaState {
     fn vertical(&mut self, extend: bool, delta: isize) {
         self.begin_motion(extend);
         let width = self.view.get().area.width;
-        let lines = &self.input.lines;
         // Before the first render there is no wrap width; move by logical line
         // so the state is still usable headless.
         let width = if width == 0 { u16::MAX } else { width };
-        let rows = wrap_visual_rows(lines, width);
-        let (vrow, vcol) = visual_cursor_at(lines, self.input.row, self.input.col, width);
+        let (vrow, vcol) = self.visual_cursor(width);
         let goal = *self.goal_col.get_or_insert(vcol);
+        let lines = &self.input.lines;
+        let rows = self.wrap(width);
         let target = vrow as isize + delta;
         let pos = if target < 0 {
             (0, 0)
@@ -777,12 +969,7 @@ impl TextAreaState {
         if area.width == 0 || area.height == 0 {
             return None;
         }
-        let (vrow, vcol) = visual_cursor_at(
-            &self.input.lines,
-            self.input.row,
-            self.input.col,
-            area.width,
-        );
+        let (vrow, vcol) = self.visual_cursor(area.width);
         let vrow = vrow as usize;
         if vrow < memo.top || vrow >= memo.top + usize::from(area.height) {
             return None;
@@ -801,9 +988,8 @@ impl TextAreaState {
             0 => u16::MAX,
             width => width,
         };
-        let lines = &self.input.lines;
-        let rows = wrap_visual_rows(lines, width).len();
-        let (vrow, _) = visual_cursor_at(lines, self.input.row, self.input.col, width);
+        let rows = self.wrap(width).len();
+        let (vrow, _) = self.visual_cursor(width);
         (vrow == 0, usize::from(vrow) + 1 >= rows)
     }
 
@@ -818,7 +1004,7 @@ impl TextAreaState {
     fn pos_at(&self, x: u16, y: u16) -> TextPos {
         let memo = self.view.get();
         let area = memo.area;
-        let rows = wrap_visual_rows(&self.input.lines, area.width);
+        let rows = self.wrap(area.width);
         let vrow = if y < area.y {
             memo.top.saturating_sub(usize::from(area.y - y))
         } else {
@@ -849,7 +1035,7 @@ impl TextAreaState {
             Event::Key(key) => self.handle_key(key),
             Event::Mouse(mouse) => self.handle_mouse(mouse),
             Event::Paste(text) => {
-                self.insert_str(text);
+                self.paste(text);
                 Some(false)
             }
             Event::Resize { .. } => None,
@@ -973,7 +1159,7 @@ impl TextAreaState {
                 }
             }
             MouseKind::ScrollUp | MouseKind::ScrollDown if inside => {
-                let total = wrap_visual_rows(&self.input.lines, area.width).len();
+                let total = self.wrap(area.width).len();
                 let max_top = total.saturating_sub(usize::from(area.height));
                 let top = if mouse.kind == MouseKind::ScrollUp {
                     memo.top.saturating_sub(WHEEL_ROWS)
@@ -990,6 +1176,19 @@ impl TextAreaState {
         }
         Some(false)
     }
+}
+
+/// `4312` → `"4,312"`.
+fn group_thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, d) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(d);
+    }
+    out
 }
 
 /// Character classes a word motion stops between.
@@ -1071,6 +1270,7 @@ fn pos_in_row(rows: &[VisualRow<'_>], index: usize, x: u16) -> TextPos {
 /// |---|---|---|
 /// | [`style`](Self::style) | inherited | base text style |
 /// | [`selection_style`](Self::selection_style) | `Theme::selection_fg` on `selection_bg` | selected cells |
+/// | [`chip_style`](Self::chip_style) | `Theme::accent` on `surface` | [`TextChip`] labels |
 /// | [`line_numbers`](Self::line_numbers) | off | a gutter numbering logical lines, in `Theme::dim` |
 /// | [`highlighter`](Self::highlighter) | none | syntax colouring through a [`Highlighter`] |
 /// | [`highlights`](Self::highlights) | none | host ranges painted over the text |
@@ -1091,6 +1291,7 @@ pub struct TextArea<'a> {
     style: Style,
     selection_style: Option<Style>,
     gutter_style: Option<Style>,
+    chip_style: Option<Style>,
     line_numbers: bool,
     highlights: Vec<TextSpan>,
     highlighter: Option<(&'a dyn Highlighter, String)>,
@@ -1105,6 +1306,7 @@ impl<'a> TextArea<'a> {
             style: Style::default(),
             selection_style: None,
             gutter_style: None,
+            chip_style: None,
             line_numbers: false,
             highlights: Vec::new(),
             highlighter: None,
@@ -1121,6 +1323,12 @@ impl<'a> TextArea<'a> {
     /// Style painted over selected cells.
     pub fn selection_style(mut self, style: Style) -> Self {
         self.selection_style = Some(style);
+        self
+    }
+
+    /// Style painted over chips.
+    pub fn chip_style(mut self, style: Style) -> Self {
+        self.chip_style = Some(style);
         self
     }
 
@@ -1201,9 +1409,7 @@ impl View for TextArea<'_> {
         let width = available
             .width
             .saturating_sub(self.gutter_width(available.width));
-        let height = wrap_visual_rows(&self.state.input.lines, width)
-            .len()
-            .max(1);
+        let height = self.state.wrap(width).len().max(1);
         Size::new(available.width, height.min(usize::from(u16::MAX)) as u16)
     }
 
@@ -1217,14 +1423,13 @@ impl View for TextArea<'_> {
         );
         let state = self.state;
         let lines = &state.input.lines;
-        let rows = wrap_visual_rows(lines, text.width);
+        let rows = state.wrap(text.width);
         let height = usize::from(text.height);
 
         let mut memo = state.view.get();
         memo.area = text;
         if memo.follow && height > 0 {
-            let (cursor_row, _) =
-                visual_cursor_at(lines, state.input.row, state.input.col, text.width);
+            let (cursor_row, _) = state.visual_cursor(text.width);
             let cursor_row = cursor_row as usize;
             if cursor_row < memo.top {
                 memo.top = cursor_row;
@@ -1246,6 +1451,9 @@ impl View for TextArea<'_> {
                 .fg(ctx.theme.selection_fg)
                 .bg(ctx.theme.selection_bg)
         });
+        let chip_style = self
+            .chip_style
+            .unwrap_or_else(|| Style::default().fg(ctx.theme.accent).bg(ctx.theme.surface));
         let selection = state.selection();
         let selected = |pos: TextPos| selection.is_some_and(|(a, b)| pos >= a && pos < b);
 
@@ -1272,6 +1480,8 @@ impl View for TextArea<'_> {
                 surface.set_string(area.x, y, &number, gutter_style);
             }
             let line_syntax = syntax.as_ref().and_then(|s| s.get(row.logical));
+            // A cell whose text is not a slice of its line is a chip label.
+            let line_bytes = lines[row.logical].as_bytes().as_ptr_range();
             let mut x = text.x;
             for cell in &row.cells {
                 if cell.width == 0 || x >= text.right() {
@@ -1286,6 +1496,9 @@ impl View for TextArea<'_> {
                     {
                         style = style.patch(span.style);
                     }
+                }
+                if !line_bytes.contains(&cell.text.as_ptr()) {
+                    style = style.patch(chip_style);
                 }
                 if selected((row.logical, cell.start)) {
                     style = style.patch(selection_style);

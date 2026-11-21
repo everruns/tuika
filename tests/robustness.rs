@@ -311,6 +311,7 @@ fn for_each_component(text: &'static str, visit: &mut dyn FnMut(&str, &dyn View)
         &TextInput::new(&input).placeholder(text, theme.muted_style()),
     );
     let mut area_state = TextAreaState::from_text(text);
+    area_state.insert_chip(text, text);
     area_state.select_all();
     visit(
         "text_area",
