@@ -164,6 +164,9 @@ struct Demo {
     /// Record through the Ghostty VHS renderer instead of xterm.js, for scenes
     /// whose glyphs xterm.js cannot draw (Unicode 16 octants).
     ghostty: bool,
+    /// How long a motion scene records, in seconds. Most loops fit the default
+    /// four; a scripted interaction runs longer so each step stays readable.
+    seconds: u8,
     build: Build,
 }
 
@@ -193,6 +196,7 @@ const fn demo(
         animated,
         fills_frame: false,
         ghostty: false,
+        seconds: 4,
         build,
     }
 }
@@ -209,6 +213,14 @@ const fn ghostty_demo(
     Demo {
         ghostty: true,
         ..demo(name, title, blurb, rows, animated, build)
+    }
+}
+
+impl Demo {
+    /// Record a motion scene for `seconds` instead of the default four.
+    const fn recorded_for(mut self, seconds: u8) -> Demo {
+        self.seconds = seconds;
+        self
     }
 }
 
@@ -542,6 +554,15 @@ const DEMOS: &[Demo] = &[
         scene_textinput,
     ),
     demo(
+        "textarea",
+        "TextArea",
+        "selection, undo, word motions, syntax colour",
+        11,
+        true,
+        scene_textarea,
+    )
+    .recorded_for(18),
+    demo(
         "hyperlink",
         "Hyperlink",
         "OSC 8 links — clickable URLs in the transcript",
@@ -654,7 +675,7 @@ fn emit_tapes(dir: &Path) -> io::Result<()> {
         let (output, ending, fps) = if d.animated {
             (
                 format!("Output docs/demos/{}.gif", d.name),
-                "Sleep 4s".to_owned(),
+                format!("Sleep {}s", d.seconds),
                 24,
             )
         } else {
