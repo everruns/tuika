@@ -230,6 +230,12 @@ original text, while keeping the selection anchored to content.
   default, following `TUIKA_SCREEN_READER`). The run stays on the main screen,
   paints off screen, and speaks only what changed through `access::Narrator`;
   `access::read` paints a view and returns its `Document`.
+- Reduced motion: `TUIKA_REDUCED_MOTION` (or screen-reader mode) makes
+  spinners, activity glyphs, and indeterminate progress hold a still frame.
+  New: `RenderCtx::with_reduced_motion` / `reduced_motion`,
+  `access::prefers_reduced_motion`, and `access::REDUCED_MOTION_ENV`.
+- `docs/accessibility.md`, a public guide to screen-reader mode, labels,
+  reduced motion, and testing.
 - `term::capabilities` probes the Kitty keyboard protocol: `query` and
   `query_with_palette` also send `KITTY_KEYBOARD_QUERY` (`CSI ? u`) and set
   `Capabilities::kitty_keyboard` from the terminal's answer, so a host can tell

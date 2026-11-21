@@ -198,7 +198,8 @@ impl View for ActivityList {
                 break;
             }
             let status_style = item.status.style(ctx);
-            surface.set_string(area.x, y, item.status.glyph(self.frame), status_style);
+            let frame = if ctx.reduced_motion() { 0 } else { self.frame };
+            surface.set_string(area.x, y, item.status.glyph(frame), status_style);
             let mut x = surface.set_string(
                 area.x.saturating_add(2),
                 y,
