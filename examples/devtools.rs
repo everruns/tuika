@@ -121,7 +121,7 @@ impl Application for App {
                         command = Some(found);
                         InputOutcome::Submitted
                     }
-                    Dispatch::Pending => InputOutcome::Consumed,
+                    Dispatch::Pending | Dispatch::Consumed => InputOutcome::Consumed,
                     Dispatch::Unmatched => InputOutcome::Ignored,
                 },
                 _ => InputOutcome::Ignored,
