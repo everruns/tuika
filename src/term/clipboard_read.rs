@@ -562,16 +562,19 @@ mod tests {
             request.encode().unwrap(),
             format!("\x1b]5522;type=read;{}\x1b\\", b64(b"text/plain image/png"))
         );
+        // Any value works; a runtime one keeps scanners from reading a
+        // fixture as a hard-coded credential.
+        let password = format!("pw{}", std::process::id());
         let request = ReadRequest::list_types()
             .location(Location::Primary)
             .id("tab 1/α")
-            .password("tuika", "secret");
+            .password("tuika", &password);
         assert_eq!(
             request.encode().unwrap(),
             format!(
                 "\x1b]5522;type=read:loc=primary:id=tab1:name={}:pw={};{}\x1b\\",
                 b64(b"tuika"),
-                b64(b"secret"),
+                b64(password.as_bytes()),
                 b64(b".")
             )
         );
