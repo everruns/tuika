@@ -464,6 +464,14 @@ const DEMOS: &[Demo] = &[
         true,
         scene_completion_palette,
     ),
+    demo(
+        "prompt",
+        "Prompt + PromptPanel",
+        "a command palette over the keymap catalog",
+        13,
+        true,
+        scene_prompt,
+    ),
     demo("tabs", "Tabs", "host-state tab strip", 9, true, scene_tabs),
     demo(
         "tab_select",

@@ -145,8 +145,9 @@ fn components_are_reachable_flat() {
         ConfirmDialogState, Console, Dialog, Diff, Form, FormField, FormState, Image, InputDialog,
         InputDialogState, KeyedColumn, KeyedMultiSelectState, KeyedRowSource, KeyedSelectState,
         KeyedTable, LargeText, Markdown, MultiChoiceDialog, MultiChoiceDialogState,
-        NavigableKeyedRowSource, QrCode, SelectViewportState, SelectionAnchor, Toasts, TreeList,
-        TreeRow, TreeState, Viewport,
+        NavigableKeyedRowSource, NoAnswer, Prompt, PromptAnswer, PromptItem, PromptPanel,
+        PromptResult, QrCode, SelectViewportState, SelectionAnchor, Toasts, TreeList, TreeRow,
+        TreeState, Viewport,
     };
 
     let theme = Theme::default();
@@ -181,6 +182,10 @@ fn components_are_reachable_flat() {
     let mut completion_state = CompletionState::new();
     completion_state.sync("sta", &completions);
     let _ = CompletionPalette::new(&completions, &completion_state);
+    let prompt = Prompt::pick("pick", [PromptItem::new("a")]);
+    let _ = PromptPanel::new(&prompt);
+    let _: Option<PromptResult> = Some(Err(NoAnswer::Timeout));
+    let _ = PromptAnswer::Picked;
     let confirm_state = ConfirmDialogState::new();
     let _ = ConfirmDialog::new("confirm", "continue?", &confirm_state);
     let choice_state = ChoiceDialogState::new();

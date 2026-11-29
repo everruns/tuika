@@ -556,3 +556,52 @@ pub(crate) fn scene_input_history(frame: u64, theme: &Theme) -> Element {
         }
     }
 }
+
+fn palette_keymap() -> Keymap<&'static str> {
+    Keymap::new()
+        .leader("space")
+        .layer(
+            Layer::new("global")
+                .bind("ctrl+s", "save")
+                .bind("ctrl+f", "search")
+                .bind("<leader> s v", "split")
+                .bind("<leader> g b", "branch")
+                .bind("ctrl+q", "quit"),
+        )
+        .command(CommandInfo::new("file.save", "Save file", "save").description("write the buffer"))
+        .command(
+            CommandInfo::new("search", "Search messages", "search")
+                .description("across every session")
+                .keyword("find"),
+        )
+        .command(CommandInfo::new("pane.split", "Split pane", "split").description("vertical"))
+        .command(
+            CommandInfo::new("git.branch", "Switch branch", "branch").description("git checkout"),
+        )
+        .command(CommandInfo::new("settings", "Open settings", "settings"))
+        .command(CommandInfo::new("app.quit", "Quit", "quit"))
+}
+
+pub(crate) fn scene_prompt(frame: u64, _theme: &Theme) -> Element {
+    // Type a query a key at a time, pause, move down, and start over.
+    let script: &[&str] = &[
+        "", "", "s", "sp", "spl", "spl", "s", "s", "s↓", "s↓", "", "",
+    ];
+    let step = script[((frame / 12) as usize) % script.len()];
+    let mut prompt =
+        Prompt::commands("Command palette", &palette_keymap()).placeholder("Type a command");
+    for c in step.chars() {
+        let code = if c == '↓' {
+            KeyCode::Down
+        } else {
+            KeyCode::Char(c)
+        };
+        let _ = prompt.handle(&Event::Key(Key::new(code)));
+    }
+    // A column sizes the panel to its content instead of stretching it.
+    view! {
+        col {
+            node(PromptPanel::new(&prompt).viewport(8))
+        }
+    }
+}

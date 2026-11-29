@@ -27,11 +27,11 @@ use tuika::components::{
     ActivityItem, ActivityList, ActivityStatus, AsciiFont, BadgeState, Boxed, CodeBlock,
     CompletionItem, CompletionPalette, CompletionState, Console, ConsoleLog, Diff, Flow, FormField,
     FormState, Grid, ItemScroll, KeyHints, LargeText, Loader, Markdown, MarkdownState, Paragraph,
-    ProgressBar, QrCode, QrEcc, Rule, Scroll, ScrollState, Scrollbar, SelectList, SelectState,
-    SelectionScreen, Slider, SliderState, Spinner, StatusBadge, StatusBar, TabSelect,
-    TabSelectState, Table, Tabs, TabsState, Text, TextArea, TextAreaState, TextInput,
-    TextInputState, ToastLevel, ToastList, Toasts, TreeList, TreeRow, TreeState, Viewport,
-    VirtualWindow, Wrap,
+    ProgressBar, Prompt, PromptItem, PromptPanel, QrCode, QrEcc, Rule, Scroll, ScrollState,
+    Scrollbar, SelectList, SelectState, SelectionScreen, Slider, SliderState, Spinner, StatusBadge,
+    StatusBar, TabSelect, TabSelectState, Table, Tabs, TabsState, Text, TextArea, TextAreaState,
+    TextInput, TextInputState, ToastLevel, ToastList, Toasts, TreeList, TreeRow, TreeState,
+    Viewport, VirtualWindow, Wrap,
 };
 use tuika::prelude::*;
 use tuika::style::StyleSheet;
@@ -287,6 +287,22 @@ fn for_each_component(text: &'static str, visit: &mut dyn FnMut(&str, &dyn View)
             .title(text)
             .show_query(true),
     );
+
+    let pick = Prompt::pick(
+        text,
+        [PromptItem::new(text)
+            .title(text)
+            .subtitle(text)
+            .icon(text)
+            .detail(text)
+            .selected(true)],
+    )
+    .multiple()
+    .placeholder(text)
+    .confirm(text);
+    visit("prompt_pick", &PromptPanel::new(&pick));
+    let input = Prompt::input(text).value(text).placeholder(text);
+    visit("prompt_input", &PromptPanel::new(&input));
 
     // Editing, forms, and floating chrome.
     let input = TextInputState::from_text(text);

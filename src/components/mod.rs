@@ -43,6 +43,7 @@ mod loader;
 pub mod markdown;
 mod option_hits;
 mod progress_bar;
+mod prompt;
 pub mod qr;
 mod responsive;
 mod rule;
@@ -99,6 +100,7 @@ pub use markdown::{
 };
 pub use option_hits::{ClickAction, ClickConfirm, OptionHits};
 pub use progress_bar::ProgressBar;
+pub use prompt::{NoAnswer, Prompt, PromptAnswer, PromptItem, PromptPanel, PromptResult};
 pub use qr::{QrCode, QrEcc};
 pub use responsive::Responsive;
 pub use rule::Rule;

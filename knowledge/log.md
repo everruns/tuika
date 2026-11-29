@@ -32,6 +32,12 @@ minor release for the accumulated public API changes.
 
 ## 2026-11-21
 
+- **Command palette and prompts**
+  - `components::Prompt` brings Rex's `ui.input` / `ui.pick` model to tuika as
+    host-owned state with a fixed set of no-answer reasons; the command
+    palette is a pick prompt over the keymap catalog. See
+    [Keymap engine](specs/keymap.md).
+
 - **Keymap key modes**
   - Bindings can live in named modes on a stack checked newest first, with
     exclusive modes, blocked keys, Escape-to-leave, and once-modes;

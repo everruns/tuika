@@ -332,6 +332,39 @@ if state.handle(&event) == InputOutcome::Submitted {
 }
 ```
 
+### `Prompt` + `PromptPanel`
+
+A modal question with a fixed set of outcomes, modelled on Rex's `ui.input` and
+`ui.pick`. `Prompt::input` asks for a line of text; `Prompt::pick` asks for a
+choice from a fuzzy-filtered list of `PromptItem`s, each with an optional
+subtitle, icon, and right-aligned detail. A pick can be `multiple()` (Tab ticks,
+items can start ticked) or `allow_other()` (a `Use "…"` row answers the typed
+text). `placeholder`, `value`, `confirm`, and `timeout` complete the options.
+
+`Prompt::commands(title, &keymap)` is the command palette: one item per command
+in the [keymap catalog](../keymap.md#a-command-catalog), with the keys that run
+it as the detail, and `source(items)` mixes in more sources. The host keeps the
+`Prompt`, routes every event to `handle` while it is open, renders a
+`PromptPanel` in an overlay, and gets back `Some(Ok(answer))` or
+`Some(Err(reason))` exactly once — `NoAnswer::Cancelled` (Escape, Ctrl+C) or
+`NoAnswer::Timeout` (counted by `elapse` from the host's tick).
+[API](https://docs.rs/tuika/latest/tuika/components/struct.Prompt.html)
+
+<img src="../demos/prompt.gif" width="880" alt="Prompt filtering a command palette built from a keymap catalog">
+
+```rust
+use tuika::prelude::*;
+
+let mut palette = Prompt::commands("Command palette", &keymap).placeholder("Type a command");
+// While open, every event goes to the prompt:
+match palette.handle(&event) {
+    Some(Ok(PromptAnswer::Picked(id))) => run(keymap.find_command(&id).unwrap().command.clone()),
+    Some(Err(NoAnswer::Cancelled)) => close_palette(),
+    _ => {}
+}
+let panel = PromptPanel::new(&palette);
+```
+
 ### `Table` + `SelectState`
 
 The multi-column peer of `SelectList` — the widget behind repo/branch/worktree
