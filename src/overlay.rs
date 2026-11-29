@@ -318,6 +318,31 @@ impl OverlaySpec {
         )
     }
 
+    /// The smallest screen this overlay fits on without being clamped: its
+    /// absolute size (or `min_*` floor for a percentage extent) plus the margin
+    /// on both sides, capped by `max_*`.
+    ///
+    /// A percentage overlay with no floor needs no room of its own, so it
+    /// reports zero on that axis.
+    pub(crate) fn min_screen(&self) -> Size {
+        let axis = |extent: Extent, min: u16, max: u16| {
+            let own = match extent {
+                Extent::Cells(n) => n.max(min),
+                Extent::Percent(_) => min,
+            }
+            .min(max);
+            if own == 0 {
+                0
+            } else {
+                own.saturating_add(self.margin.saturating_mul(2))
+            }
+        };
+        Size::new(
+            axis(self.width, self.min_width, self.max_width),
+            axis(self.height, self.min_height, self.max_height),
+        )
+    }
+
     fn bounds_and_size(&self, screen: Rect) -> (Rect, u16, u16) {
         // Keep the inset symmetrical even when the requested margin is larger
         // than half the screen. Degenerate bounds remain inside `screen`.

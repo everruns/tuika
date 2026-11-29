@@ -156,6 +156,29 @@ mod tests {
     }
 
     #[test]
+    fn one_shot_output_shows_a_whole_dialog_over_a_short_root() {
+        // Sized by the one-line root alone, the dialog used to be clamped to a
+        // single row and print as a sliver of its title.
+        let scene = crate::Scene::new(crate::element(Text::raw("base"))).dialog(
+            crate::components::Dialog::new("Confirm", crate::element(Text::raw("Delete?")))
+                .size(20, 5),
+        );
+        let output = render_once(
+            &scene,
+            &Theme::default(),
+            OneShotOptions {
+                width: 30,
+                ..OneShotOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(output.contains("Confirm"), "{output:?}");
+        assert!(output.contains("Delete?"), "{output:?}");
+        // Five dialog rows plus its default one-row margin above and below.
+        assert_eq!(output.lines().count(), 7, "{output:?}");
+    }
+
+    #[test]
     fn one_shot_output_drops_embedded_control_characters() {
         let output = render_once(
             &Text::raw("safe\u{1b}[31munsafe"),

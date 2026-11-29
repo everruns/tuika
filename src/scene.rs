@@ -299,7 +299,7 @@ impl Scene {
 
 impl View for Scene {
     fn measure(&self, available: Size, ctx: &RenderCtx) -> Size {
-        self.root.measure(available, ctx)
+        measure_scene(self.root.measure(available, ctx), &self.overlays, available)
     }
 
     fn render(&self, area: Rect, surface: &mut Surface, ctx: &RenderCtx) {
@@ -381,7 +381,7 @@ impl<'view, V: View + ?Sized> ScopedScene<'view, V> {
 
 impl<V: View + ?Sized> View for ScopedScene<'_, V> {
     fn measure(&self, available: Size, ctx: &RenderCtx) -> Size {
-        self.root.measure(available, ctx)
+        measure_scene(self.root.measure(available, ctx), &self.overlays, available)
     }
 
     fn render(&self, area: Rect, surface: &mut Surface, ctx: &RenderCtx) {
@@ -395,6 +395,23 @@ fn sync_focus(overlays: &[SceneOverlay], focus: &mut FocusRegistry) {
     } else {
         focus.clear_owner();
     }
+}
+
+/// A scene is as large as its root, grown so that every overlay with a size of
+/// its own fits.
+///
+/// Overlays resolve against the area the scene is given, so a content-sized
+/// host — [`write_once`](crate::write_once), an inline or split-footer viewport
+/// — that sized the scene by its root alone would hand a 12-row dialog the
+/// one row of a one-line root, and the dialog would be clamped to it.
+fn measure_scene(root: Size, overlays: &[SceneOverlay], available: Size) -> Size {
+    overlays.iter().fold(root, |size, overlay| {
+        let need = overlay.spec.min_screen();
+        Size::new(
+            size.width.max(need.width.min(available.width)),
+            size.height.max(need.height.min(available.height)),
+        )
+    })
 }
 
 fn render_scene<V: View + ?Sized>(
@@ -468,6 +485,41 @@ mod tests {
         fn render(&self, _area: Rect, _surface: &mut Surface, ctx: &RenderCtx) {
             self.0.borrow_mut().push(ctx.focused);
         }
+    }
+
+    #[test]
+    fn a_scene_measures_large_enough_for_its_sized_overlays() {
+        let theme = Theme::default();
+        let ctx = RenderCtx::new(&theme);
+        let available = Size::new(80, 40);
+        let base = || element(Text::raw("base"));
+
+        // A fixed-size dialog grows a one-line root to the dialog's height
+        // plus the dialog's default one-cell margin above and below.
+        let scene = Scene::new(base())
+            .dialog(crate::components::Dialog::new("Title", element(Text::raw("x"))).size(30, 8));
+        assert_eq!(scene.measure(available, &ctx).height, 10);
+
+        // The margin is room the overlay needs on both sides.
+        let spec = OverlaySpec::centered(50, 50).min_size(10, 4).margin(1);
+        let scene = Scene::new(base()).layer(element(Text::raw("x")), spec);
+        assert_eq!(scene.measure(available, &ctx).height, 6);
+
+        // A percentage overlay with no floor asks for nothing of its own.
+        let scene =
+            Scene::new(base()).layer(element(Text::raw("x")), OverlaySpec::centered(50, 50));
+        assert_eq!(scene.measure(available, &ctx).height, 1);
+
+        // Growth never exceeds what the host offered.
+        let scene = Scene::new(base())
+            .dialog(crate::components::Dialog::new("Title", element(Text::raw("x"))).size(30, 99));
+        assert_eq!(scene.measure(available, &ctx).height, 40);
+
+        // A borrowed root grows the same way.
+        let root = Text::raw("base");
+        let scoped = ScopedScene::new(&root)
+            .dialog(crate::components::Dialog::new("Title", element(Text::raw("x"))).size(30, 8));
+        assert_eq!(scoped.measure(available, &ctx).height, 10);
     }
 
     #[test]
