@@ -14,6 +14,12 @@ pub enum Event {
     Mouse(Mouse),
     /// Bracketed-paste payload.
     Paste(String),
+    /// The answer to a clipboard read sent through a
+    /// [`ClipboardHandle`](crate::runner::ClipboardHandle): the data, or why
+    /// there is none.
+    Clipboard(
+        Result<crate::term::clipboard_read::ClipboardData, crate::term::clipboard_read::ReadError>,
+    ),
     /// Terminal resized to the given cell dimensions.
     Resize {
         /// New width in cells.

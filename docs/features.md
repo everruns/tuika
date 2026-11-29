@@ -419,6 +419,63 @@ OSC and splits it across bounded DCS payloads. Custom or nested transports
 should choose their framing explicitly; the writer does not negotiate terminal
 clipboard permissions.
 
+## Reading the clipboard (OSC 5522)
+
+Reading goes through Kitty's clipboard protocol rather than OSC 52, because it
+can return any MIME type: a host can accept a pasted screenshot as `image/png`
+next to the plain text. The terminal asks the user before it answers.
+[API](https://docs.rs/tuika/latest/tuika/term/clipboard_read/index.html)
+
+- `ReadRequest::mime_types([...])` / `ReadRequest::list_types()` build a request;
+  `.location(Location::Primary)`, `.id(..)`, and `.password(..)` refine it, and
+  `encode()` returns the escape without doing I/O.
+- `ReadDecoder` turns reply bytes into `ClipboardData` (`text()`, `get(mime)`,
+  `mime_types()`), with a size limit, and hands back any unrelated bytes that
+  were interleaved with the reply.
+- `clipboard_read::read(&request, timeout)` runs the round-trip on a Unix tty.
+- `SUPPORT_QUERY` and `parse_support_reply` detect support through a mode query.
+
+```rust
+use std::time::Duration;
+use tuika::term::clipboard_read::{self, ReadRequest};
+
+let request = ReadRequest::mime_types(["image/png", "text/plain"]);
+let (result, typed_meanwhile) = clipboard_read::read(&request, Duration::from_secs(10));
+if let Ok(data) = result {
+    if let Some(png) = data.get("image/png") { /* attach it */ }
+}
+```
+
+The reply arrives on stdin, so `read` has the same rule as the startup
+capability query: call it while nothing else reads input, before a `Runner`
+starts or after it returns. A host that owns its own input reader can drive
+`encode` and `ReadDecoder` itself instead.
+
+**Inside a running app**, read through the runner. Ask through a
+`ClipboardHandle`; each read is answered by one `Event::Clipboard` in `update`:
+
+```rust
+use tuika::prelude::*;
+use tuika::term::clipboard_read::ReadRequest;
+
+let runner = Runner::new(RunnerConfig::default());
+let clipboard = runner.clipboard_handle();
+// …in update, on the paste key:
+clipboard.read(ReadRequest::mime_types(["image/png", "text/plain"]));
+// …and later:
+// Signal::Event(Event::Clipboard(Ok(data))) => { /* data.get("image/png") */ }
+// Signal::Event(Event::Clipboard(Err(why))) => { /* denied, unavailable, … */ }
+```
+
+Taking the handle switches the runner to tuika's own input reader, which tells
+the terminal's reply apart from typed keys. That reader runs on Unix terminals
+in the alternate screen. Elsewhere, and in a split footer, reads are answered
+with `ReadError::Unavailable`. A terminal that does not support the protocol
+says so in reply to a mode query sent with the read, so the answer comes back
+at once rather than after a timeout. `AsyncRunner` has the same method.
+
+**Supported terminals:** recent Kitty. Others ignore the request, so `read` times out; check support first.
+
 ## Native progress (OSC 9;4)
 
 Drive the terminal's *own* progress indicator — a bar across the window in

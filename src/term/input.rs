@@ -1,5 +1,5 @@
 //! tuika's own terminal input decoder, used while the runner follows the color
-//! scheme.
+//! scheme or reads the clipboard.
 //!
 //! crossterm's reader decodes keys, mouse, and paste well, but anything it does
 //! not recognise in a `CSI ?` frame — the mode 2031 report among them — it
@@ -9,7 +9,8 @@
 //! follows the scheme it reads the tty itself: [`Decoder`] turns bytes into the
 //! same crossterm events crossterm would have produced (so
 //! [`translate_event`](crate::translate_event) stays the single place that maps
-//! them to tuika's [`Event`](crate::Event)), plus the scheme reports.
+//! them to tuika's [`Event`](crate::Event)), plus the scheme reports and the
+//! clipboard-read replies (OSC 5522) a `ClipboardHandle` waits for.
 //!
 //! The decoder is pure and byte-driven so it is unit- and fuzz-testable; the
 //! Unix reader around it ([`TtyInput`]) adds `poll(2)`, the lone-Escape timeout,
@@ -29,12 +30,24 @@ pub(crate) enum Decoded {
     Event(CtEvent),
     /// A mode 2031 color-scheme report.
     ColorScheme(ColorScheme),
+    /// A clipboard-read reply, whole and undecoded: an OSC 5522 frame or the
+    /// DECRQM answer for mode 5522. The runner's clipboard broker reads it.
+    Clipboard(Vec<u8>),
 }
 
 /// Longest escape sequence the decoder buffers before giving up on it. Real
 /// sequences are a few dozen bytes; a stream that never terminates one must
 /// not grow the buffer without bound.
 const MAX_SEQUENCE: usize = 256;
+
+/// Longest OSC 5522 frame kept. Terminals chunk clipboard data into frames of
+/// a few kilobytes, so this is generous; a frame past it is discarded through
+/// its terminator rather than resynchronised byte by byte, which would replay
+/// its base64 payload as keystrokes.
+const MAX_CLIPBOARD_FRAME: usize = 64 * 1024;
+
+const CLIPBOARD_FRAME: &[u8] = b"\x1b]5522;";
+const CLIPBOARD_SUPPORT: &[u8] = b"\x1b[?5522;";
 
 /// Largest bracketed paste kept. Beyond this the rest of the paste is dropped,
 /// which bounds memory against a runaway or hostile stream.
@@ -47,6 +60,17 @@ const PASTE_END: &[u8] = b"\x1b[201~";
 #[derive(Debug, Default)]
 pub(crate) struct Decoder {
     buffer: Vec<u8>,
+    /// Inside an over-long string frame: drop bytes through its terminator.
+    discarding: Discard,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Discard {
+    #[default]
+    No,
+    Yes,
+    /// The last byte dropped was `ESC`; a `\\` next ends the string.
+    AfterEscape,
 }
 
 /// What parsing the front of the buffer produced.
@@ -61,8 +85,25 @@ enum Step {
 impl Decoder {
     /// Feed bytes read from the terminal and collect every input they complete.
     pub(crate) fn feed(&mut self, bytes: &[u8], out: &mut Vec<Decoded>) {
+        let bytes = self.skip_discarded(bytes);
         self.buffer.extend_from_slice(bytes);
         self.drain(out, false);
+    }
+
+    /// Drop the front of `bytes` that still belongs to a discarded string.
+    fn skip_discarded<'a>(&mut self, bytes: &'a [u8]) -> &'a [u8] {
+        for (i, &b) in bytes.iter().enumerate() {
+            self.discarding = match (self.discarding, b) {
+                (Discard::No, _) => return &bytes[i..],
+                (_, 0x07) | (Discard::AfterEscape, b'\\') => {
+                    self.discarding = Discard::No;
+                    return &bytes[i + 1..];
+                }
+                (_, 0x1b) => Discard::AfterEscape,
+                _ => Discard::Yes,
+            };
+        }
+        &[]
     }
 
     /// Whether bytes are waiting for the rest of a sequence.
@@ -94,6 +135,19 @@ impl Decoder {
                 }
                 Step::Incomplete => {
                     let pending = &self.buffer[start..];
+                    if pending.starts_with(CLIPBOARD_FRAME) {
+                        if pending.len() > MAX_CLIPBOARD_FRAME {
+                            // Too long to be a real frame: drop it whole.
+                            let tail = pending.ends_with(b"\x1b");
+                            start = self.buffer.len();
+                            self.discarding = if tail {
+                                Discard::AfterEscape
+                            } else {
+                                Discard::Yes
+                            };
+                        }
+                        break;
+                    }
                     if !pending.starts_with(PASTE_START) && pending.len() > MAX_SEQUENCE {
                         // Not a sequence that will ever end; skip its ESC and
                         // resynchronise on whatever follows.
@@ -199,13 +253,18 @@ fn parse_escape(b: &[u8], flushing: bool) -> Step {
     }
 }
 
-/// Skip an OSC/DCS/APC/PM string through its terminator.
+/// Skip an OSC/DCS/APC/PM string through its terminator, keeping it when it
+/// is a clipboard-read reply.
 fn skip_string(b: &[u8]) -> Step {
+    let keep = |n: usize| {
+        b.starts_with(CLIPBOARD_FRAME)
+            .then(|| Decoded::Clipboard(b[..n].to_vec()))
+    };
     let mut i = 2;
     while i < b.len() {
         match b[i] {
-            0x07 => return Step::Consumed(i + 1, None),
-            0x1b if b.get(i + 1) == Some(&b'\\') => return Step::Consumed(i + 2, None),
+            0x07 => return Step::Consumed(i + 1, keep(i + 1)),
+            0x1b if b.get(i + 1) == Some(&b'\\') => return Step::Consumed(i + 2, keep(i + 2)),
             0x1b if i + 1 == b.len() => return Step::Incomplete,
             _ => i += 1,
         }
@@ -339,9 +398,13 @@ fn modifiers(param: Option<u32>) -> KeyModifiers {
 
 fn decode_csi(frame: &[u8], params: &[u8], last: u8) -> Option<Decoded> {
     if let Some(private) = params.strip_prefix(b"?") {
-        // Replies, not input: DA1 (`c`), kitty keyboard flags (`u`), and the
-        // color-scheme report this decoder exists for.
+        // Replies, not input: DA1 (`c`), kitty keyboard flags (`u`), the
+        // color-scheme report this decoder exists for, and the DECRQM answer
+        // a clipboard read starts with.
         let _ = private;
+        if frame.starts_with(CLIPBOARD_SUPPORT) && frame.ends_with(b"$y") {
+            return Some(Decoded::Clipboard(frame.to_vec()));
+        }
         return ColorScheme::parse_report(frame).map(Decoded::ColorScheme);
     }
     if let Some(sgr) = params.strip_prefix(b"<") {
@@ -717,6 +780,57 @@ mod tests {
     }
 
     #[test]
+    fn clipboard_replies_are_kept_whole_between_keys() {
+        let frame = b"\x1b]5522;type=read:status=DONE\x1b\\";
+        let mut bytes = b"a\x1b[?5522;1$y".to_vec();
+        bytes.extend_from_slice(frame);
+        bytes.push(b'b');
+        assert_eq!(
+            decode(&bytes),
+            vec![
+                key(KeyCode::Char('a'), NONE).unwrap(),
+                Decoded::Clipboard(b"\x1b[?5522;1$y".to_vec()),
+                Decoded::Clipboard(frame.to_vec()),
+                key(KeyCode::Char('b'), NONE).unwrap(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_clipboard_frame_longer_than_a_sequence_spans_reads() {
+        let payload = "QUJD".repeat(2000);
+        let frame = format!("\x1b]5522;type=read:status=DATA;{payload}\x07");
+        let mut decoder = Decoder::default();
+        let mut out = Vec::new();
+        for chunk in frame.as_bytes().chunks(4096) {
+            decoder.feed(chunk, &mut out);
+        }
+        decoder.feed(b"x", &mut out);
+        assert_eq!(
+            out,
+            vec![
+                Decoded::Clipboard(frame.into_bytes()),
+                key(KeyCode::Char('x'), NONE).unwrap(),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_oversized_clipboard_frame_is_dropped_without_typing_its_payload() {
+        let mut decoder = Decoder::default();
+        let mut out = Vec::new();
+        decoder.feed(b"\x1b]5522;type=read:status=DATA;", &mut out);
+        let chunk = vec![b'A'; 4096];
+        for _ in 0..(MAX_CLIPBOARD_FRAME / chunk.len() + 2) {
+            decoder.feed(&chunk, &mut out);
+        }
+        assert!(decoder.buffer.len() <= MAX_CLIPBOARD_FRAME + chunk.len());
+        decoder.feed(b"AAAA\x1b", &mut out);
+        decoder.feed(b"\\z", &mut out);
+        assert_eq!(out, vec![key(KeyCode::Char('z'), NONE).unwrap()]);
+    }
+
+    #[test]
     fn text_and_control_keys() {
         assert_eq!(
             keys("aZй\r\t\x7f\x03".as_bytes()),
@@ -848,7 +962,7 @@ mod tests {
             .into_iter()
             .filter_map(|d| match d {
                 Decoded::Event(e) => crate::translate_event(e),
-                Decoded::ColorScheme(_) => None,
+                Decoded::ColorScheme(_) | Decoded::Clipboard(_) => None,
             })
             .collect();
         assert_eq!(

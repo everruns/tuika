@@ -103,7 +103,7 @@ pub fn write(out: &mut impl Write, text: &str) -> io::Result<bool> {
 
 /// Standard base64 (RFC 4648) with `=` padding. Inlined to keep `tuika` free of
 /// a base64 dependency.
-fn base64_encode(data: &[u8]) -> String {
+pub(crate) fn base64_encode(data: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {

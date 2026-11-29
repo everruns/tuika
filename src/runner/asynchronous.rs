@@ -72,11 +72,11 @@ use tokio::time::{Instant as TokioInstant, MissedTickBehavior, interval, sleep_u
 use super::DecodedEvents;
 use super::screen_reader::{self, ScreenReaderSink, SinkBackend};
 use super::status::{RunnerStatus, StatusSession};
+use super::{ClipboardHandle, SchemeFollow, SchemeSubscription};
 use super::{
     FrameGraphics, FrameGraphicsCleanup, PaintRoot, RESIZE_FRAME_INTERVAL, RunnerAction,
     RunnerCore, RunnerSelection, Signal,
 };
-use super::{SchemeFollow, SchemeSubscription};
 use crate::host::paint_with_context_and_selection;
 use crate::live::RedrawHandle;
 use crate::screen::{Scrollback, close_footer, pin_footer};
@@ -226,6 +226,7 @@ pub struct AsyncRunner {
     status: RunnerStatus,
     screen_reader: crate::access::ScreenReader,
     follow: SchemeFollow,
+    clipboard: ClipboardHandle,
 }
 
 impl AsyncRunner {
@@ -253,7 +254,17 @@ impl AsyncRunner {
             color_depth: None,
             screen_reader: crate::access::ScreenReader::default(),
             follow,
+            clipboard: ClipboardHandle::default(),
         }
+    }
+
+    /// A handle for reading the clipboard from inside the running app, exactly
+    /// as [`Runner::clipboard_handle`](crate::Runner::clipboard_handle)
+    /// documents. Input is then read by tuika's decoder on a background
+    /// thread instead of crossterm's `EventStream`.
+    pub fn clipboard_handle(&self) -> ClipboardHandle {
+        self.clipboard.mark_wanted();
+        self.clipboard.clone()
     }
 
     /// Attach a devtools [`Inspector`](crate::devtools::Inspector), exactly as
@@ -287,11 +298,16 @@ impl AsyncRunner {
     /// tuika's decoder while following the color scheme.
     fn terminal_events(&self) -> io::Result<(TerminalStream, Option<SchemeSubscription>)> {
         #[cfg(unix)]
-        if self.follow.decodes_input(self.config.screen_mode) {
-            let events = DecodedEvents::open(self.follow.scheme())?;
+        if super::decodes_input(&self.follow, &self.clipboard, self.config.screen_mode) {
+            let events = DecodedEvents::open(self.follow.scheme(), &self.clipboard)?;
+            let subscription = if self.follow.decodes_input(self.config.screen_mode) {
+                Some(SchemeSubscription::start()?)
+            } else {
+                None
+            };
             return Ok((
                 TerminalStream::Decoded(DecodedStream::spawn(events)),
-                Some(SchemeSubscription::start()?),
+                subscription,
             ));
         }
         let events = stream::filter_map(EventStream::new(), crossterm_event as fn(_) -> _);
@@ -903,7 +919,16 @@ impl AsyncRunner {
             }
 
             let deadline = redraw_at.unwrap_or_else(TokioInstant::now);
-            let wake = tokio::select! {
+            // Clipboard requests go out between frames; an answer that needs no
+            // reply (offline, busy, timed out) is delivered like an input. A
+            // stalled read is expired here, so on the next tick at the latest.
+            let answered = self
+                .clipboard
+                .pump(&mut io::stdout(), std::time::Instant::now());
+            let wake = if let Some(event) = answered {
+                Wake::Event(event)
+            } else {
+                tokio::select! {
                 _ = sleep_until(deadline), if redraw_at.is_some() => Wake::Redraw,
                 () = self.redraw.requested() => Wake::Requested,
                 _ = ticker.tick() => Wake::Tick,
@@ -923,6 +948,7 @@ impl AsyncRunner {
                         continue;
                     }
                 },
+                }
             };
 
             // An external request only marks the frame stale; the repaint

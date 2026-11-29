@@ -2,6 +2,12 @@
 
 ## 2026-11-29
 
+- **Clipboard reads over OSC 5522**
+  - `term::clipboard_read` asks the terminal for clipboard data by MIME type
+    and decodes the chunked reply. Inside a runner, a `ClipboardHandle` sends
+    requests between frames and the shared `term::input` decoder routes the
+    replies back as `Event::Clipboard`. See [Out-of-band](specs/out-of-band.md).
+
 - **Chips as single characters**
   - Long pastes and host mentions become atomic `TextChip`s stored as one
     private-use char each, so existing edit and undo logic treats them as a

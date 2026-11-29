@@ -301,6 +301,11 @@ impl Script {
                     modeled = current;
                 }
                 parser.process(bytes);
+                if let Some(reply) = clipboard_reply(bytes) {
+                    let mut writer = reader_writer.lock().expect("lock pty writer");
+                    let _ = writer.write_all(&reply);
+                    let _ = writer.flush();
+                }
                 if contains(bytes, b"\x1b[6n") {
                     let (row, col) = parser.screen().cursor_position();
                     let reply = format!("\x1b[{};{}R", row + 1, col + 1);
@@ -408,6 +413,59 @@ fn run_split_footer() -> ExampleRun {
         .size(20, 80)
         .settle(Duration::from_millis(1600))
         .run()
+}
+
+/// Answer an OSC 5522 clipboard read the way Kitty does: the DECRQM support
+/// reply, then OK, the data in chunks per MIME type, and DONE, each echoing the
+/// request's id. The "clipboard" holds a line of text and a tiny PNG header.
+fn clipboard_reply(bytes: &[u8]) -> Option<Vec<u8>> {
+    let needle = b"\x1b]5522;type=read";
+    let start = bytes.windows(needle.len()).position(|w| w == needle)?;
+    let request = &bytes[start..];
+    let end = request.windows(2).position(|w| w == b"\x1b\\")?;
+    let meta = std::str::from_utf8(&request[7..end]).ok()?;
+    let meta = meta.split(';').next()?;
+    let id = meta
+        .split(':')
+        .find_map(|field| field.strip_prefix("id="))
+        .map(|id| format!(":id={id}"))
+        .unwrap_or_default();
+    let frame = |meta: String, payload: String| format!("\x1b]5522;{meta};{payload}\x1b\\");
+    let mut reply = String::new();
+    if contains(bytes, b"\x1b[?5522$p") {
+        reply.push_str("\x1b[?5522;1$y");
+    }
+    reply.push_str(&frame(format!("type=read:status=OK{id}"), String::new()));
+    for (mime, data) in [
+        ("text/plain", &b"pasted from the terminal"[..]),
+        ("image/png", &b"\x89PNG"[..]),
+    ] {
+        reply.push_str(&frame(
+            format!("type=read:status=DATA{id}:mime={}", b64(mime.as_bytes())),
+            b64(data),
+        ));
+    }
+    reply.push_str(&frame(format!("type=read:status=DONE{id}"), String::new()));
+    Some(reply.into_bytes())
+}
+
+fn b64(data: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in data.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
@@ -1317,6 +1375,30 @@ fn screen_reader_mode_speaks_plain_lines_without_painting() {
 }
 
 #[test]
+fn clipboard_paste_reads_the_clipboard_through_tuikas_own_reader() {
+    // Typed keys, Kitty-encoded keys, and the clipboard reply all arrive on the
+    // same stdin: the keys must reach the app as keys and the reply must not.
+    let run = Script::new("clipboard_paste")
+        .settle_until(b"press v", Duration::from_secs(5))
+        .key(b"ab\x1b[99;1u", Duration::from_millis(300))
+        .key(b"v", Duration::from_millis(1200))
+        .run();
+    assert!(run.exited_ok, "clipboard_paste should exit cleanly on q");
+    let screen = run.live_screen();
+    let text = screen.screen().contents();
+    assert!(text.contains("text: pasted from the terminal"), "{text}");
+    assert!(text.contains("typed: abc"), "{text}");
+    assert!(
+        !text.contains("5522") && !text.contains("status"),
+        "no reply byte may leak into typed input: {text}"
+    );
+    assert!(
+        contains(&run.output, b"\x1b]5522;type=read:id=tuika1;"),
+        "the request is tagged with an id"
+    );
+}
+
+#[test]
 fn color_scheme_reports_switch_the_theme_without_eating_keys() {
     // The report arrives among keystrokes. crossterm would hold every byte
     // after it; tuika's decoder must hand `x` through and repaint light.
@@ -1353,5 +1435,25 @@ fn color_scheme_reports_switch_the_theme_without_eating_keys() {
         screen.cell(0, 0).expect("cell").bgcolor(),
         vt100::Color::Rgb(253, 246, 227),
         "painted with the light theme"
+    );
+}
+
+#[test]
+fn tuikas_own_reader_reports_resizes() {
+    let run = Script::new("clipboard_paste")
+        .settle_until(b"press v", Duration::from_secs(5))
+        .resize_to(100, 30)
+        .run();
+    assert!(
+        run.exited_ok,
+        "clipboard_paste should exit cleanly after a resize"
+    );
+    let mut parser = vt100::Parser::new(nz(30), nz(100), 0);
+    parser.process(&run.live);
+    let bottom = parser.screen().contents_between(28, 0, 28, 100);
+    assert!(
+        bottom.contains("v reads the clipboard"),
+        "the footer follows the new height: {:?}",
+        parser.screen().contents()
     );
 }

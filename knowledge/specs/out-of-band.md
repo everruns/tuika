@@ -28,6 +28,7 @@ Out-of-band capabilities, in three families:
 | Clipboard | OSC 52 | `term::clipboard` | host- or runner-initiated, any time |
 | Desktop notification | OSC 99 / 777 / 9 | `term::attention` | host-initiated, or queued on the runner (detected, rate-limited); inbox fallback stays host-owned |
 | Focus reporting | CSI ? 1004 | `term::attention::FocusReporting` | host-initiated scope; drop disables reporting |
+| Clipboard read | OSC 5522 | `term::clipboard_read`, `runner::ClipboardHandle` | host-initiated: blocking while nothing else reads stdin, or through the runner between frames, answered as `Event::Clipboard` |
 | Native progress | OSC 9;4 | `term::progress` | host-initiated, any time |
 | Program status | OSC 7501 | `term::program_status` | host-initiated, or runner-owned from one status value |
 | Program resume | OSC 7577 | `term::program_resume` | host-initiated on state change; only when the terminal provided a token |
@@ -49,6 +50,13 @@ The last row is the third family, and the one that breaks the shared shape: the
 first five *tell* the terminal something, while a query *asks*, so it is the only
 one with a reply — and the reply lands on stdin. `term::capabilities` asks what
 the terminal supports; `term::palette` asks what colors it was configured with.
+`term::clipboard_read` belongs here too: a clipboard read is a request whose
+answer, possibly megabytes of base64 image data, arrives the same way. Its
+blocking `read` therefore has the startup-query rule (no concurrent stdin
+reader), while its pure `ReadDecoder` lets a host with its own input loop pick
+replies out of the stream. Inside a running app the request goes through a
+`runner::ClipboardHandle` instead, and the reply comes back through tuika's own
+input decoder (below), because crossterm reads `ESC ]` as Alt+`]`.
 
 Images are the exception that proves the grouping: the *protocol* half is here,
 but the `Image` view is a component like any other, because reserving cells is a
@@ -166,7 +174,16 @@ every following key. Rather than fork or patch crossterm, the runner switches to
 a small tuika-owned decoder (`term::input`, Unix) only while the host follows
 the color scheme. It produces crossterm `Event`s so `translate_event` stays the
 single mapping, recognises the report, and drops other unknown replies whole.
-Without following, input is read exactly as before. Windows keeps crossterm's
+Without following, input is read exactly as before.
+
+Clipboard reads reuse the same decoder rather than a second one: taking a
+`ClipboardHandle` switches the runner to it just as following does. OSC 5522
+frames and the mode-5522 DECRQM answer come out whole and go to the handle's
+broker, which answers each read with one `Event::Clipboard`. Data frames are a
+few kilobytes, so they get their own bound (64 KiB) above the general
+sequence bound, and a frame past it is discarded through its terminator; the
+general resynchronisation, which skips one `ESC` and carries on, would replay a
+base64 payload as typed keys. Windows keeps crossterm's
 reader; its console API delivers no such reports.
 
 Only on the alternate screen, though: an inline or split-footer viewport
