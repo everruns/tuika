@@ -117,6 +117,13 @@ described in the release process begins with the entry below.
 
 ### Fixed
 
+- `Scene` and `ScopedScene` now measure large enough for their overlays: the
+  root's size grows to fit every overlay with an absolute size or a `min_size`
+  floor, plus its margin, up to the space offered. A content-sized host —
+  `write_once`/`render_once`, or an inline or split-footer viewport — used to
+  size a scene by its root alone and clamp a dialog over a one-line root to a
+  single row. The `primitives` example printed `B  Reusab n` instead of its
+  dialog.
 - `TextInputState::replace_token` now counts as a text change, so `handle`
   callers and revision-based checks see the edit.
 
