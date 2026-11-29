@@ -59,6 +59,21 @@ described in the release process begins with the entry below.
   inside tmux/Screen), rate-limits with `attention::Notifier` (one per two
   seconds, delivering the latest), and `with_notify_protocol` overrides the
   choice. `attention::Notification` adds an optional body and an `Urgency`.
+- Kitty images through Unicode placeholders: `KittyPlacement` (`Direct`,
+  `Placeholders`, `TmuxPlaceholders`) with `KittyPlacement::detect`, and
+  `ImageLayer::set_kitty_placement` / `kitty_placement`. Placeholder images are
+  cells, so they scroll in a `Viewport`, crop to their visible part, sit under
+  overlays, and work inside tmux with `allow-passthrough on`. `Runner` and
+  `AsyncRunner` pick them on Kitty and Ghostty when the backend's color depth
+  is truecolor (each cell names its image in a 24-bit foreground).
+
+### Changed
+
+- On Kitty and Ghostty, `Runner` now shows images through Unicode placeholders.
+  The picture is fit into its cells preserving aspect ratio, where direct
+  placement stretched it to fill them, so an image whose aspect differs from its
+  cell box is letterboxed rather than distorted. Set
+  `KittyPlacement::Direct` on the layer for the previous behaviour.
 
 ### Breaking Changes
 
