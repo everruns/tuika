@@ -77,6 +77,7 @@
 
 #[cfg(feature = "async")]
 mod asynchronous;
+mod clipboard_read;
 mod hooks;
 mod screen_reader;
 mod status;
@@ -90,6 +91,7 @@ pub use asynchronous::AsyncSignal;
 pub use asynchronous::{
     AsyncApplication, AsyncFrameSource, AsyncFromFn, AsyncRunner, async_from_fn, no_messages,
 };
+pub use clipboard_read::ClipboardHandle;
 
 use std::convert::Infallible;
 use std::io::{self, Write};
@@ -289,19 +291,27 @@ impl Drop for SchemeSubscription {
 }
 
 /// Terminal input read by tuika's own decoder, publishing color-scheme
-/// reports to the runner and handing everything else to `translate_event`.
+/// reports to the runner, handing clipboard replies to its broker, and
+/// everything else to `translate_event`.
 #[cfg(unix)]
 pub(crate) struct DecodedEvents {
     input: crate::term::input::TtyInput,
     scheme: crate::live::Live<Option<ColorScheme>>,
+    clipboard: ClipboardHandle,
 }
 
 #[cfg(unix)]
 impl DecodedEvents {
-    pub(crate) fn open(scheme: crate::live::Live<Option<ColorScheme>>) -> io::Result<Self> {
+    pub(crate) fn open(
+        scheme: crate::live::Live<Option<ColorScheme>>,
+        clipboard: &ClipboardHandle,
+    ) -> io::Result<Self> {
+        let input = crate::term::input::TtyInput::open()?;
+        clipboard.set_live(true);
         Ok(Self {
-            input: crate::term::input::TtyInput::open()?,
+            input,
             scheme,
+            clipboard: clipboard.clone(),
         })
     }
 
@@ -317,9 +327,26 @@ impl DecodedEvents {
                 }
                 None
             }
+            Some(Decoded::Clipboard(frame)) => self.clipboard.reply(&frame, Instant::now()),
             None => None,
         })
     }
+}
+
+#[cfg(unix)]
+impl Drop for DecodedEvents {
+    fn drop(&mut self) {
+        // Replies stop reaching the broker; a read still waiting fails now
+        // rather than at its timeout.
+        self.clipboard.set_live(false);
+    }
+}
+
+/// Whether a run reads input with tuika's decoder: to follow the color
+/// scheme, or because the app took a [`ClipboardHandle`]. Alternate screen
+/// only, for the reason [`SchemeFollow::decodes_input`] gives.
+fn decodes_input(follow: &SchemeFollow, clipboard: &ClipboardHandle, mode: ScreenMode) -> bool {
+    follow.decodes_input(mode) || (clipboard.is_wanted() && mode.is_alternate())
 }
 
 /// The input a real-terminal run reads: crossterm's, or tuika's decoder while
@@ -741,6 +768,7 @@ pub struct Runner {
     status: RunnerStatus,
     screen_reader: crate::access::ScreenReader,
     follow: SchemeFollow,
+    clipboard: ClipboardHandle,
 }
 
 impl Runner {
@@ -778,7 +806,25 @@ impl Runner {
             color_depth: None,
             screen_reader: crate::access::ScreenReader::default(),
             follow: SchemeFollow::new(follow_redraw),
+            clipboard: ClipboardHandle::default(),
         }
+    }
+
+    /// A handle for reading the clipboard from inside the running app
+    /// (Kitty's OSC 5522: any MIME type, images included). Each
+    /// [`ClipboardHandle::read`] is answered by one
+    /// [`Event::Clipboard`] delivered to `update`.
+    ///
+    /// Taking a handle makes the runner read terminal input with tuika's own
+    /// decoder, as [`follow_color_scheme`](Self::follow_color_scheme) does,
+    /// because only that reader can tell the terminal's reply from typed keys.
+    /// That needs a Unix terminal and
+    /// [`ScreenMode::Alternate`];
+    /// elsewhere every read is answered with
+    /// [`ReadError::Unavailable`](crate::term::clipboard_read::ReadError::Unavailable).
+    pub fn clipboard_handle(&self) -> ClipboardHandle {
+        self.clipboard.mark_wanted();
+        self.clipboard.clone()
     }
 
     /// Attach a devtools [`Inspector`](crate::devtools::Inspector): the runner
@@ -1215,12 +1261,14 @@ impl Runner {
     /// subscription when the runner follows it.
     fn terminal_events(&self) -> io::Result<(TerminalEvents, Option<SchemeSubscription>)> {
         #[cfg(unix)]
-        if self.follow.decodes_input(self.config.screen_mode) {
-            let events = DecodedEvents::open(self.follow.scheme())?;
-            return Ok((
-                TerminalEvents::Decoded(events),
-                Some(SchemeSubscription::start()?),
-            ));
+        if decodes_input(&self.follow, &self.clipboard, self.config.screen_mode) {
+            let events = DecodedEvents::open(self.follow.scheme(), &self.clipboard)?;
+            let subscription = if self.follow.decodes_input(self.config.screen_mode) {
+                Some(SchemeSubscription::start()?)
+            } else {
+                None
+            };
+            return Ok((TerminalEvents::Decoded(events), subscription));
         }
         Ok((TerminalEvents::Crossterm(CrosstermEvents), None))
     }
@@ -1356,8 +1404,17 @@ impl Runner {
             let redraw_timeout = redraw_at.map_or(tick_timeout, |deadline| {
                 deadline.saturating_duration_since(self.clock.now())
             });
-            let timeout = tick_timeout.min(redraw_timeout);
-            if let Some(event) = events.poll_event(timeout)? {
+            let mut timeout = tick_timeout.min(redraw_timeout);
+            if let Some(deadline) = self.clipboard.deadline() {
+                timeout = timeout.min(deadline.saturating_duration_since(Instant::now()));
+            }
+            // Clipboard requests go out between frames; an answer that needs no
+            // reply (offline, busy, timed out) is delivered like an input.
+            let polled = match self.clipboard.pump(&mut io::stdout(), Instant::now()) {
+                Some(event) => Some(event),
+                None => events.poll_event(timeout)?,
+            };
+            if let Some(event) = polled {
                 if self.hooks.intercept(&event) {
                     core.request_redraw();
                     schedule_redraw(&mut redraw_at, self.clock.now());

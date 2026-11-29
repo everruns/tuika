@@ -17,6 +17,7 @@
 //! | Module | Sequence | What the terminal does |
 //! | --- | --- | --- |
 //! | [`clipboard`] | OSC 52 | puts text on the system clipboard |
+//! | [`clipboard_read`] | OSC 5522 | hands back clipboard contents, any MIME type |
 //! | [`attention`] | OSC 99 / 777 / 9, CSI ? 1004 | sends desktop notifications and enables focus reports |
 //! | [`hyperlink`] | OSC 8 | makes a text run clickable |
 //! | [`progress`] | OSC 9;4 | lights its own progress bar or taskbar |
@@ -34,7 +35,7 @@
 //! so a terminal that swallows it loses the words; [`capabilities`] exists for the cases where the host wants to
 //! know before it commits to a richer rendering path (pixels versus text).
 //!
-//! The last two are a shape of their own: they *ask* rather than tell, so their
+//! The last two, and [`clipboard_read`], are a shape of their own: they *ask* rather than tell, so their
 //! answer arrives on stdin among the user's keystrokes. That is why both are
 //! host-initiated, run once at startup in raw mode, and share a single fenced
 //! round-trip — see [`capabilities::Capabilities::query_with_palette`].
@@ -43,6 +44,7 @@ pub mod attention;
 pub mod backend;
 pub mod capabilities;
 pub mod clipboard;
+pub mod clipboard_read;
 pub mod color_scheme;
 pub mod hyperlink;
 pub mod image;

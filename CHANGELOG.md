@@ -46,6 +46,15 @@ described in the release process begins with the entry below.
   chips; `insert_chip` and `replace_token_with_chip` cover mentions and file
   references. `display_text()` returns the text as drawn, `chips()` lists them,
   and `TextArea::chip_style` styles them (default `Theme::accent` on `surface`).
+- Clipboard reads through Kitty's OSC 5522 protocol, any MIME type including
+  images. `term::clipboard_read` has the pure request encoder and reply
+  decoder (`ReadRequest`, `ReadDecoder`, `ClipboardData`, `ReadError`) and a
+  blocking `read` for use outside the runner. Inside one,
+  `Runner::clipboard_handle` / `AsyncRunner::clipboard_handle` return a
+  `runner::ClipboardHandle`; each read is answered by one `Event::Clipboard`.
+  Taking a handle switches the runner to tuika's own input decoder on Unix in
+  the alternate screen; elsewhere reads answer `ReadError::Unavailable`. New
+  `clipboard_paste` example.
 - `term::program_resume`: the OSC 7577 Program Resume Protocol. `Reporter`
   tells a terminal that restores panes (such as Rex) which command would bring
   the program back, signing each report with the token from `OSC7577_TOKEN`
@@ -117,6 +126,8 @@ described in the release process begins with the entry below.
   must set it; `from_env`, `from_env_parts`, and `query` fill it.
 - `term::attention::Protocol` gained `Osc99` (kitty, foot, Ghostty) and is now
   `#[non_exhaustive]`, so an exhaustive `match` on it needs a wildcard arm.
+- `Event` gained the `Clipboard` variant, so an exhaustive `match` on it needs
+  a new arm.
 
 ## [0.14.0] - 2026-11-24
 

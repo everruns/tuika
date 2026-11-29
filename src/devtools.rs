@@ -450,6 +450,21 @@ fn describe(event: &Event) -> (String, String) {
         Event::Resize { width, height } => {
             ("resize".to_owned(), format!("resize {width}×{height}"))
         }
+        // The outcome and size only, for the same reason as a paste.
+        Event::Clipboard(result) => {
+            let summary = match result {
+                Ok(data) => format!(
+                    "clipboard {}",
+                    data.mime_types()
+                        .iter()
+                        .map(|mime| format!("{mime} {}B", data.get(mime).map_or(0, <[u8]>::len)))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                Err(error) => format!("clipboard {error}"),
+            };
+            ("clipboard".to_owned(), summary)
+        }
     }
 }
 
@@ -486,7 +501,7 @@ fn coalesces(event: &Event) -> bool {
                 | MouseKind::ScrollRight
         ),
         Event::Resize { .. } => true,
-        Event::Key(_) | Event::Paste(_) => false,
+        Event::Key(_) | Event::Paste(_) | Event::Clipboard(_) => false,
     }
 }
 

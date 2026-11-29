@@ -1038,7 +1038,7 @@ impl TextAreaState {
                 self.paste(text);
                 Some(false)
             }
-            Event::Resize { .. } => None,
+            Event::Resize { .. } | Event::Clipboard(_) => None,
         };
         let after = (
             self.cursor(),
