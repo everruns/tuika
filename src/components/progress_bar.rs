@@ -158,7 +158,13 @@ impl ProgressBar {
         // A segment roughly one-third of the bar bounces back and forth.
         let seg = (w / 3).max(1);
         let travel = w.saturating_sub(seg);
-        let pos = (anim::ping_pong(self.frame, 60) * travel as f32).round() as u16;
+        // Reduced motion parks the segment in the middle: still visibly
+        // "working", without a marquee.
+        let pos = if ctx.reduced_motion() {
+            travel / 2
+        } else {
+            (anim::ping_pong(self.frame, 60) * travel as f32).round() as u16
+        };
 
         for i in 0..w {
             let x = area.x + i;
@@ -357,5 +363,23 @@ mod tests {
         let fgs: Vec<Color> = (0..12).map(|x| buf[(x, 0)].fg).collect();
         assert!(fgs.contains(&t.accent), "segment fg accent: {fgs:?}");
         assert!(fgs.contains(&t.dim), "track fg dim: {fgs:?}");
+    }
+
+    #[test]
+    fn reduced_motion_parks_the_indeterminate_segment() {
+        let theme = Theme::default();
+        let ctx = RenderCtx::new(&theme).with_reduced_motion(true);
+        let frames: Vec<String> = [0, 17, 45]
+            .into_iter()
+            .map(|frame| {
+                let bar = ProgressBar::indeterminate(frame);
+                crate::testing::grid(&crate::testing::render_with_context(&bar, 12, 1, &ctx))
+            })
+            .collect();
+        assert!(
+            frames.windows(2).all(|pair| pair[0] == pair[1]),
+            "{frames:?}"
+        );
+        assert_eq!(frames[0], "░░░░████░░░░");
     }
 }

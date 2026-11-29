@@ -758,6 +758,18 @@ pub struct Line {
 /// app whose runner is left at [`ScreenReader::Auto`].
 pub const SCREEN_READER_ENV: &str = "TUIKA_SCREEN_READER";
 
+/// The environment variable that asks every tuika app for less motion.
+pub const REDUCED_MOTION_ENV: &str = "TUIKA_REDUCED_MOTION";
+
+/// Whether this process should paint motion as still frames: when
+/// [`REDUCED_MOTION_ENV`] is set (with the same spellings as
+/// [`SCREEN_READER_ENV`]), or when the screen-reader switch is on, since a
+/// changing glyph is read again on every frame.
+pub fn prefers_reduced_motion() -> bool {
+    std::env::var(REDUCED_MOTION_ENV).is_ok_and(|value| ScreenReader::env_value_enables(&value))
+        || ScreenReader::Auto.is_active()
+}
+
 /// Whether a runner speaks to a screen reader instead of painting cells.
 ///
 /// In screen-reader mode a [`Runner`](crate::Runner) or

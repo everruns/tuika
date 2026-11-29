@@ -82,11 +82,16 @@ impl View for Spinner {
             return;
         }
         let color = self.color.unwrap_or(ctx.theme.accent);
-        surface.set_string(area.x, area.y, self.glyph(), Style::default().fg(color));
+        let glyph = if ctx.reduced_motion() {
+            self.style.frames()[0]
+        } else {
+            self.glyph()
+        };
+        surface.set_string(area.x, area.y, glyph, Style::default().fg(color));
         // Motion, not meaning: the text beside a spinner says what is busy,
         // and a changing glyph would be re-read on every frame.
         if let Some(frame) = ctx.access() {
-            let width = crate::width::str_cols(self.glyph());
+            let width = crate::width::str_cols(glyph);
             frame.hide(Rect::new(area.x, area.y, width, 1).intersection(surface.area()));
         }
     }
@@ -117,5 +122,16 @@ mod tests {
         let mut surface = Surface::new(&mut buf, area);
         Spinner::new(0).render(area, &mut surface, &ctx);
         assert_eq!(buf[(0, 0)].fg, t.accent);
+    }
+
+    #[test]
+    fn reduced_motion_holds_the_first_frame() {
+        let theme = crate::style::Theme::default();
+        let ctx = RenderCtx::new(&theme).with_reduced_motion(true);
+        let first = SpinnerStyle::Braille.frames()[0];
+        for frame in 0..5 {
+            let buffer = crate::testing::render_with_context(&Spinner::new(frame), 2, 1, &ctx);
+            assert_eq!(buffer[(0, 0)].symbol(), first);
+        }
     }
 }

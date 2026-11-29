@@ -247,6 +247,7 @@ impl Script {
             "TMUX_PANE",
             "OSC7577_TOKEN",
             "TUIKA_SCREEN_READER",
+            "TUIKA_REDUCED_MOTION",
         ] {
             cmd.env_remove(inherited);
         }

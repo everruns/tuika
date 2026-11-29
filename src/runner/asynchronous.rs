@@ -1208,7 +1208,8 @@ where
         let ctx = match reader {
             Some(reader) => reader.install(ctx),
             None => ctx,
-        };
+        }
+        .with_reduced_motion(reader.is_some() || super::reduced_motion());
         frames.frame(frame, &mut |root| {
             paint_with_context_and_selection(
                 terminal_frame.buffer_mut(),

@@ -213,6 +213,8 @@ pub struct RenderCtx<'a> {
     /// Screen-reader collector supplied by a host; `None` on an ordinary paint.
     access: Option<&'a AccessFrame>,
     layout_pass: bool,
+    /// Paint motion as its resting frame; see [`reduced_motion`](Self::reduced_motion).
+    reduced_motion: bool,
     /// Whether the focused component of the frame is this one. Containers pass
     /// this down unchanged; focus-aware leaves use it to highlight borders.
     pub focused: bool,
@@ -230,6 +232,7 @@ impl<'a> RenderCtx<'a> {
             selection: None,
             access: None,
             layout_pass: false,
+            reduced_motion: false,
             focused: false,
         }
     }
@@ -265,6 +268,23 @@ impl<'a> RenderCtx<'a> {
     pub fn with_access(mut self, frame: &'a AccessFrame) -> Self {
         self.access = Some(frame);
         self
+    }
+
+    /// Ask views to paint motion as a still frame.
+    ///
+    /// Runners set this from
+    /// [`access::prefers_reduced_motion`](crate::access::prefers_reduced_motion);
+    /// custom hosts can do the same.
+    pub fn with_reduced_motion(mut self, reduced: bool) -> Self {
+        self.reduced_motion = reduced;
+        self
+    }
+
+    /// Whether the user asked for less motion. Animated views (spinners,
+    /// indeterminate progress) then hold one resting frame instead of
+    /// changing every tick; a frame counter the host passes in is ignored.
+    pub fn reduced_motion(&self) -> bool {
+        self.reduced_motion
     }
 
     /// The screen-reader collector installed for this frame, if any.
@@ -407,6 +427,7 @@ impl<'a> RenderCtx<'a> {
             selection: self.selection,
             access: self.access,
             layout_pass: self.layout_pass,
+            reduced_motion: self.reduced_motion,
             focused,
         }
     }

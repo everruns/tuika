@@ -46,6 +46,10 @@ can say what a frame *means* without each host writing a second UI.
   moved, then every other new or changed line. A focused text input is
   rewritten in place (carriage return, clear line) while typing and committed
   with a newline when focus leaves. Lines end in `\r\n` for raw mode.
+- **Reduced motion.** `RenderCtx::reduced_motion` asks animated views to hold
+  a resting frame; runners set it from `TUIKA_REDUCED_MOTION` or an active
+  screen reader. It is a paint-time flag rather than a frame-counter rewrite,
+  because hosts own their frame counters and easing.
 - **Testing.** `testing::screen_reader` returns a frame's spoken text, so hosts
   assert it the way they assert cells; `demo -- <scene> --screen-reader` prints
   it for a gallery scene.
@@ -63,6 +67,9 @@ can say what a frame *means* without each host writing a second UI.
 - The switch is a runner builder method, not a `RunnerConfig` field: hosts
   build that struct literally, so a new field would break them for a setting
   most never touch.
+- Markdown headings are read as text, not yet as heading nodes: the renderer
+  flattens blocks into styled lines before paint, so the heading identity is
+  gone by then.
 - The only escape the mode writes itself is clear-line, for the input line;
   no cursor addressing and no colour reach the terminal.
 

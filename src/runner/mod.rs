@@ -130,6 +130,13 @@ use status::{RunnerStatus, StatusSession};
 /// borrows application state: the borrow only has to outlive the call.
 pub(crate) type PaintRoot<'a> = &'a mut dyn FnMut(&dyn View);
 
+/// The process's motion preference, read once: the environment does not
+/// change under a running app, and a frame should not pay for the lookup.
+fn reduced_motion() -> bool {
+    static REDUCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *REDUCED.get_or_init(crate::access::prefers_reduced_motion)
+}
+
 const RESIZE_FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
 fn resize_redraw_at(last_frame: Instant, now: Instant) -> Instant {
@@ -1428,7 +1435,8 @@ where
         let ctx = match reader {
             Some(reader) => reader.install(ctx),
             None => ctx,
-        };
+        }
+        .with_reduced_motion(reader.is_some() || reduced_motion());
         frames.frame(frame, &mut |root| {
             paint_with_context_and_selection(
                 terminal_frame.buffer_mut(),
