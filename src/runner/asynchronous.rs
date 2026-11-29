@@ -521,7 +521,7 @@ impl AsyncRunner {
         F: AsyncFrameSource<M>,
         MS: Stream<Item = io::Result<M>> + Unpin,
     {
-        let graphics = FrameGraphics::detected();
+        let graphics = FrameGraphics::detected(self.stdout_backend().color_depth());
         let mode = self.config.screen_mode;
         let _session = if let Some(config) = self.session_config {
             TerminalSession::enter_config(config)?

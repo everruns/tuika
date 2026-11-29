@@ -8,13 +8,14 @@
 //! into an [`ImageLayer`] and emitted after the frame by
 //! [`term::image`](crate::term::image), which owns the graphics protocols.
 
+use crate::access::{Node, Role};
 use crate::geometry::Rect;
 use crate::style::{Modifier, Style};
 
 use crate::framebuffer::{Blitter, paint_mosaic};
 use crate::geometry::Size;
 use crate::surface::Surface;
-use crate::term::image::{ImageData, ImageLayer, ImageSupport};
+use crate::term::image::{ImageData, ImageLayer, ImageSupport, paint_placeholders};
 use crate::view::{RenderCtx, View};
 
 /// A view that displays a decoded image over the cells it reserves.
@@ -117,6 +118,16 @@ impl View for Image {
         if area.width == 0 || area.height == 0 {
             return;
         }
+        // A leaf node: a screen reader hears the alt text, never the cells —
+        // which, under Kitty placeholders, are private-use characters.
+        ctx.record_access(|| {
+            let label = if self.alt.is_empty() {
+                "image"
+            } else {
+                self.alt.as_str()
+            };
+            Node::new(Role::Image, label).area(area)
+        });
         let (support, layer) = self.graphics(ctx);
         if support != ImageSupport::None && layer.is_some() {
             // The graphics escape will cover these cells after the frame; keep
@@ -128,7 +139,12 @@ impl View for Image {
             if let Some(layer) = layer
                 && !ctx.is_layout_pass()
             {
-                layer.record(area, self.data.clone(), support);
+                // Under Kitty placeholders the picture *is* these cells, so it
+                // scrolls and clips with them; otherwise it is placed over them
+                // after the frame.
+                if let Some(id) = layer.record(area, self.data.clone(), support) {
+                    paint_placeholders(surface, area, id, ctx.theme.background);
+                }
             }
         } else {
             self.render_fallback(area, surface, ctx);
@@ -301,6 +317,25 @@ mod tests {
             buffer.content().iter().all(|cell| cell.symbol() == " "),
             "host graphics suppress the fallback"
         );
+    }
+
+    #[test]
+    fn screen_readers_hear_alt_text_not_placeholder_cells() {
+        use crate::term::image::KittyPlacement;
+        let theme = Theme::default();
+        let layer = ImageLayer::new();
+        layer.set_kitty_placement(KittyPlacement::Placeholders);
+        let frame = crate::access::AccessFrame::new();
+        let ctx = RenderCtx::new(&theme)
+            .with_image_graphics(ImageSupport::Kitty, &layer)
+            .with_access(&frame);
+        let image = Image::new(solid(2, 2, [0, 0, 0, 255]), 4, 2).alt("cat");
+
+        let buffer = render_with_context(&image, 4, 2, &ctx);
+        assert!(buffer[(0, 0)].symbol().starts_with('\u{10EEEE}'));
+        let spoken = frame.document(&buffer).to_string();
+        assert!(spoken.contains("cat"), "{spoken:?}");
+        assert!(!spoken.contains('\u{10EEEE}'), "{spoken:?}");
     }
 
     #[test]

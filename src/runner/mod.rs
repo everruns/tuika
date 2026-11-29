@@ -109,7 +109,7 @@ use crate::mouse::{
 };
 use crate::screen::{ScreenMode, Scrollback, close_footer, pin_footer};
 use crate::term::clipboard;
-use crate::term::image::{ImageLayer, ImageSupport};
+use crate::term::image::{ImageLayer, ImageSupport, KittyPlacement};
 use crate::term::program_status::Report;
 use crate::term::text_size::TextSizing;
 use crate::view::SelectionFrame;
@@ -158,8 +158,21 @@ impl FrameGraphics {
         }
     }
 
-    fn detected() -> Self {
-        Self::new(ImageSupport::detect())
+    /// `depth` is the backend's resolved color depth: a placeholder cell names
+    /// its image in a 24-bit foreground, so a backend that downsamples colors
+    /// would point every cell at the wrong image. Below truecolor, place
+    /// images directly instead.
+    fn detected(depth: crate::term::capabilities::ColorDepth) -> Self {
+        let graphics = Self::new(ImageSupport::detect());
+        if graphics.support == ImageSupport::Kitty {
+            let placement = if depth == crate::term::capabilities::ColorDepth::TrueColor {
+                KittyPlacement::detect()
+            } else {
+                KittyPlacement::Direct
+            };
+            graphics.layer.set_kitty_placement(placement);
+        }
+        graphics
     }
 
     /// Invalidate the layer if the screen was disturbed since the last frame.
@@ -842,8 +855,9 @@ impl Runner {
     /// [`Signal::Tick`] values, repainting only on [`UpdateResult::Dirty`] or
     /// when a [`RedrawHandle`] requests it.
     pub fn run<F: FrameSource>(&self, theme: &Theme, mut frames: F) -> io::Result<()> {
-        let graphics = FrameGraphics::detected();
-        self.run_inner(theme, self.stdout_backend(), &mut frames, Some(&graphics))
+        let backend = self.stdout_backend();
+        let graphics = FrameGraphics::detected(backend.color_depth());
+        self.run_inner(theme, backend, &mut frames, Some(&graphics))
     }
 
     /// Run with a caller-provided backend, such as
