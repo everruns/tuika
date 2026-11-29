@@ -124,6 +124,7 @@ pub struct TabSelect {
     labels: Vec<Line<'static>>,
     selected: usize,
     hits: Option<OptionHits>,
+    buttons: bool,
 }
 
 impl TabSelect {
@@ -133,7 +134,29 @@ impl TabSelect {
             labels,
             selected: state.selected(),
             hits: None,
+            buttons: false,
         }
+    }
+
+    /// Read the pills as a row of buttons rather than a tab list.
+    ///
+    /// Paint and input are unchanged. A screen reader hears `Cancel, button`
+    /// for each pill instead of `Cancel, tab, 1 of 2`, and the selected pill
+    /// is the focused button — the reading for an action row such as a
+    /// dialog's confirm and cancel, where the pills run commands rather than
+    /// pick a value.
+    ///
+    /// ```
+    /// use tuika::prelude::*;
+    ///
+    /// let state = TabSelectState::with_selected(1);
+    /// let actions = TabSelect::new(vec!["Cancel".into(), "Delete".into()], &state).buttons();
+    /// let spoken = tuika::testing::screen_reader(&actions, 20, 1, &Theme::default());
+    /// assert_eq!(spoken, "Cancel, button\nDelete, button");
+    /// ```
+    pub fn buttons(mut self) -> Self {
+        self.buttons = true;
+        self
     }
 
     /// Record where each pill is painted, for [`TabSelectState::handle_click`].
@@ -166,7 +189,11 @@ impl View for TabSelect {
             return;
         }
         let clip = surface.area().intersection(area);
-        ctx.record_access(|| Node::new(Role::TabList, "").area(area.intersection(surface.area())));
+        if !self.buttons {
+            ctx.record_access(|| {
+                Node::new(Role::TabList, "").area(area.intersection(surface.area()))
+            });
+        }
         let mut x = area.x;
         for (index, label) in self.labels.iter().enumerate() {
             if x >= area.right() {
@@ -199,11 +226,20 @@ impl View for TabSelect {
             }
             ctx.record_access(|| {
                 let width = x.saturating_sub(start);
-                Node::new(Role::Tab, line_text(label))
-                    .area(Rect::new(start, area.y, width, 1).intersection(surface.area()))
-                    .position(index + 1, self.labels.len())
-                    .selected(selected)
-                    .focused(selected && ctx.focused)
+                let pill = Rect::new(start, area.y, width, 1).intersection(surface.area());
+                if self.buttons {
+                    // A button has no "selected" or position: the highlight is
+                    // where Enter goes, which is what focus says.
+                    Node::new(Role::Button, line_text(label))
+                        .area(pill)
+                        .focused(selected && ctx.focused)
+                } else {
+                    Node::new(Role::Tab, line_text(label))
+                        .area(pill)
+                        .position(index + 1, self.labels.len())
+                        .selected(selected)
+                        .focused(selected && ctx.focused)
+                }
             });
         }
     }

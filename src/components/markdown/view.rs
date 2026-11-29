@@ -3,6 +3,7 @@
 //! A thin `View` over the same two passes, for static markdown. Streaming hosts
 //! hold a [`MarkdownState`](super::MarkdownState) instead and draw its lines.
 
+use crate::access::{Node, Role};
 use crate::geometry::Rect;
 use crate::text::Line;
 
@@ -17,7 +18,7 @@ use crate::term::text_size::{SizedRun, apply_sized_runs_in};
 use crate::view::{RenderCtx, View};
 
 use super::MarkdownBlockRenderer;
-use super::flatten::flatten_linked_into;
+use super::flatten::{HeadingRun, flatten_linked_into};
 use super::image::{ImageResolver, MarkdownImage};
 use super::parse::parse_with;
 
@@ -156,6 +157,10 @@ impl<'a> Markdown<'a> {
         let mut images = Vec::new();
         let mut sized = Vec::new();
         let sizing = self.large_headings && ctx.text_sizing().is_supported();
+        // Heading identity is gone once blocks become styled lines, so collect
+        // it here — only while a screen reader is listening.
+        let mut headings = Vec::new();
+        let reading = ctx.access().is_some();
         let (lines, links) = flatten_linked_into(
             &items,
             width,
@@ -164,12 +169,14 @@ impl<'a> Markdown<'a> {
             self.block_renderers.as_slice(),
             &mut images,
             sizing.then_some(&mut sized),
+            reading.then_some(&mut headings),
         );
         Flattened {
             lines,
             images,
             links,
             sized,
+            headings,
         }
     }
 }
@@ -180,6 +187,7 @@ struct Flattened {
     images: Vec<MarkdownImage>,
     links: Vec<BufferLink>,
     sized: Vec<SizedRun>,
+    headings: Vec<HeadingRun>,
 }
 
 impl View for Markdown<'_> {
@@ -195,7 +203,26 @@ impl View for Markdown<'_> {
             images,
             links,
             sized,
+            headings,
         } = self.flatten(area.width, ctx);
+        let visible = surface.area().intersection(area);
+        for heading in headings {
+            let rect = Rect::new(
+                area.x,
+                area.y.saturating_add(heading.line),
+                area.width,
+                heading.rows,
+            )
+            .intersection(visible);
+            if rect.is_empty() {
+                continue;
+            }
+            ctx.record_access(|| {
+                Node::new(Role::Heading, heading.text)
+                    .level(heading.level)
+                    .area(rect)
+            });
+        }
         for (row, line) in lines.iter().enumerate() {
             let y = area.y.saturating_add(row as u16);
             if y >= area.bottom() {
@@ -212,7 +239,6 @@ impl View for Markdown<'_> {
         // Sized headings read the plain cells just painted, so they go before
         // the link markers. A block the clip cuts stays at normal size.
         if !sized.is_empty() {
-            let visible = surface.area().intersection(area);
             apply_sized_runs_in(
                 surface.buffer_mut(),
                 area,

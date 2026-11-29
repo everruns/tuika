@@ -163,7 +163,9 @@ and `Narrator::finish` before exit.
 
 - tuika speaks through the terminal. It cannot reach the operating system's
   accessibility APIs; that bridge belongs to the terminal emulator.
-- Markdown headings are read as their text, not yet announced as headings.
+- `Markdown` announces its headings with their level ("Install, heading level
+  1"). Lines a host paints itself from a streaming `MarkdownState` are read as
+  their text, without heading identity.
 
 ## See also
 

@@ -383,6 +383,7 @@ impl MarkdownState {
                 self.block_renderers.as_slice(),
                 &mut settled_imgs,
                 self.large_headings.then_some(&mut settled_sized),
+                None,
             );
             for mut run in settled_sized {
                 run.line = run.line.saturating_add(base);
@@ -420,6 +421,7 @@ impl MarkdownState {
             self.block_renderers.as_slice(),
             &mut tail_imgs,
             self.large_headings.then_some(&mut tail_sized),
+            None,
         );
         // The tail begins just past the boundary's blank line; keep that gap.
         if !self.rendered.is_empty()

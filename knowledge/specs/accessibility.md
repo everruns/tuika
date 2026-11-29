@@ -67,9 +67,14 @@ can say what a frame *means* without each host writing a second UI.
 - The switch is a runner builder method, not a `RunnerConfig` field: hosts
   build that struct literally, so a new field would break them for a setting
   most never touch.
-- Markdown headings are read as text, not yet as heading nodes: the renderer
-  flattens blocks into styled lines before paint, so the heading identity is
-  gone by then.
+- The renderer flattens markdown blocks into styled lines before paint, which
+  drops heading identity. The `Markdown` view keeps it by collecting heading
+  runs during flattening — only while an access frame is installed, so an
+  ordinary paint pays nothing — and records a heading node over each one.
+  `MarkdownState` hands hosts plain lines, so streamed headings still read as
+  text.
+- An action row is read as buttons, not tabs: `TabSelect::buttons` changes only
+  the recorded roles, and `ConfirmDialog` uses it for confirm and cancel.
 - The only escape the mode writes itself is clear-line, for the input line;
   no cursor addressing and no colour reach the terminal.
 
