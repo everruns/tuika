@@ -46,6 +46,12 @@ mod support;
 /// How long to wait for the terminal to answer. A real tty replies to the
 /// Device Attributes fence immediately, so this is only reached on a terminal
 /// that ignores the query entirely.
+///
+/// `--probe-timeout-ms N` overrides it. `tests/pty_palette.rs` plays a
+/// terminal that answers from a polling thread, and on a loaded CI runner that
+/// answer can take longer than a real terminal's; with 100 ms the probe gave
+/// up, the example exited, and the test's write hit a closed pty (EIO on
+/// macOS).
 const PROBE_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// Where the running theme came from, so the UI can say so.
@@ -73,9 +79,9 @@ impl Source {
 ///
 /// The raw-mode enable and disable are paired here rather than left to the
 /// runner: a probe that returns early must not strand the terminal.
-fn probe() -> io::Result<(Theme, Source, Capabilities)> {
+fn probe(timeout: Duration) -> io::Result<(Theme, Source, Capabilities)> {
     crossterm::terminal::enable_raw_mode()?;
-    let (caps, palette) = Capabilities::query_with_palette(PROBE_TIMEOUT);
+    let (caps, palette) = Capabilities::query_with_palette(timeout);
     crossterm::terminal::disable_raw_mode()?;
 
     Ok(match Theme::from_terminal(&palette) {
@@ -159,10 +165,24 @@ fn build(theme: &Theme, source: Source) -> tuika::Element {
 fn main() -> io::Result<()> {
     let cli = support::Cli::parse()?;
     let probe_only = cli.args.iter().any(|a| a == "--probe");
+    let timeout = match cli.args.iter().position(|a| a == "--probe-timeout-ms") {
+        Some(at) => cli
+            .args
+            .get(at + 1)
+            .and_then(|ms| ms.parse().ok())
+            .map(Duration::from_millis)
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "--probe-timeout-ms needs a number of milliseconds",
+                )
+            })?,
+        None => PROBE_TIMEOUT,
+    };
     let (theme, source, caps) = if cli.theme_name.is_some() {
         (cli.theme, Source::Named, Capabilities::from_env())
     } else {
-        probe()?
+        probe(timeout)?
     };
 
     if probe_only {
