@@ -813,13 +813,13 @@ impl Runner {
     /// A handle for reading the clipboard from inside the running app
     /// (Kitty's OSC 5522: any MIME type, images included). Each
     /// [`ClipboardHandle::read`] is answered by one
-    /// [`Event::Clipboard`](crate::Event::Clipboard) delivered to `update`.
+    /// [`Event::Clipboard`] delivered to `update`.
     ///
     /// Taking a handle makes the runner read terminal input with tuika's own
     /// decoder, as [`follow_color_scheme`](Self::follow_color_scheme) does,
     /// because only that reader can tell the terminal's reply from typed keys.
     /// That needs a Unix terminal and
-    /// [`ScreenMode::Alternate`](crate::screen::ScreenMode::Alternate);
+    /// [`ScreenMode::Alternate`];
     /// elsewhere every read is answered with
     /// [`ReadError::Unavailable`](crate::term::clipboard_read::ReadError::Unavailable).
     pub fn clipboard_handle(&self) -> ClipboardHandle {
