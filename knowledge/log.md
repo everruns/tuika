@@ -2,6 +2,11 @@
 
 ## 2026-11-29
 
+- **Prompt history in front of the input**
+  - `InputHistory` recalls and reverse-searches entries for any text input
+    through `HistoryTarget`, and persists through a host `HistoryStore`. See
+    [Architecture](specs/architecture.md).
+
 - **Follow the OS dark/light setting**
   - The runners can switch between a light and a dark theme on the terminal's
     mode 2031 reports. Because the reports arrive among keystrokes and
@@ -44,7 +49,6 @@ minor release for the accumulated public API changes.
     nearest 256- or 16-color value as it writes them; buffers keep theme
     colors. Detection reduces only on positive evidence of a limited terminal. See
     [Styling](specs/styling.md).
-
 
 - **Frames carry screen-reader semantics**
   - Views may record role, label, value, and state while painting; unlabelled
@@ -105,7 +109,6 @@ minor release for the accumulated public API changes.
     rather than in a post-frame layer. Markdown can lay level-one headings out
     for it. See [Out-of-band escapes](specs/out-of-band.md) and
     [Markdown](specs/markdown.md).
-
 
 - **Split-footer hosts can lay out before they publish**
   - `probe::resolve_layout` runs a view tree's layout without painting, so a
@@ -1103,7 +1106,6 @@ minor release for the accumulated public API changes.
   consumer does, once the way docs.rs does. Recorded because the failure mode is
   silence — a library's documentation surface can be entirely absent while every
   gate reports success.
-
 
 - **The tag history starts after the extraction**
 

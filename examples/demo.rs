@@ -563,6 +563,15 @@ const DEMOS: &[Demo] = &[
     )
     .recorded_for(18),
     demo(
+        "input_history",
+        "InputHistory",
+        "recall with a kept draft, and Ctrl+R search",
+        13,
+        true,
+        scene_input_history,
+    )
+    .recorded_for(12),
+    demo(
         "hyperlink",
         "Hyperlink",
         "OSC 8 links — clickable URLs in the transcript",

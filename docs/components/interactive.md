@@ -606,6 +606,35 @@ view! {
 if let Some((x, y)) = state.cursor_screen() { /* place the terminal cursor */ }
 ```
 
+### `InputHistory`
+
+Prompt history in front of any text input (`TextInputState`, `TextAreaState`,
+`SingleLineInputState`). Route events to the history first; it hands on what it
+does not take.
+
+- **Recall.** Up on the input's first row steps to older entries, Down on its
+  last row to newer ones, so a multi-line draft still moves its cursor normally.
+  The text being written is kept and comes back past the newest entry. Editing a
+  recalled entry makes it the new draft.
+- **Reverse search.** `Ctrl+R` starts it, typing narrows it, `Ctrl+R`/`Ctrl+S`
+  step to older or newer matches, and the match shows in the input as it is
+  found. `Enter` keeps it; `Esc` or `Ctrl+G` restores the draft. Render a prompt
+  from `search_query` and `search_failed`.
+- **Storage.** tuika does no file I/O: implement `HistoryStore` (`load` at
+  startup, `save` per entry) and build with `InputHistory::with_store`.
+
+<img src="../demos/input_history.gif" width="880" alt="InputHistory demo">
+
+```rust
+use tuika::{InputHistory, InputOutcome, TextAreaState};
+let mut history = InputHistory::with_store(my_store);
+let mut input = TextAreaState::new();
+if history.handle(&mut input, &event) == InputOutcome::Submitted {
+    history.push(&input.text());
+    input.clear();
+}
+```
+
 ---
 
 [All components](../components.md)

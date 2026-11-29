@@ -461,3 +461,98 @@ pub(crate) fn scene_textarea(frame: u64, theme: &Theme) -> Element {
         }
     }
 }
+
+/// The `InputHistory` scene: recall with Up/Down, then a reverse search.
+pub(crate) fn scene_input_history(frame: u64, theme: &Theme) -> Element {
+    let key = |code| Event::Key(Key::new(code));
+    let ctrl = |c| {
+        Event::Key(Key {
+            code: KeyCode::Char(c),
+            ctrl: true,
+            alt: false,
+            shift: false,
+        })
+    };
+    let mut script: Vec<(Event, u64, &str)> = Vec::new();
+    for ch in "fix the".chars() {
+        script.push((key(KeyCode::Char(ch)), 1, "draft"));
+    }
+    script.push((key(KeyCode::Up), 10, "↑ recall"));
+    script.push((key(KeyCode::Up), 10, "↑ recall"));
+    script.push((key(KeyCode::Up), 12, "↑ recall"));
+    script.push((key(KeyCode::Down), 8, "↓ newer"));
+    script.push((key(KeyCode::Down), 8, "↓ newer"));
+    script.push((key(KeyCode::Down), 14, "↓ draft restored"));
+    script.push((ctrl('r'), 8, "⌃R search"));
+    for ch in "test".chars() {
+        script.push((key(KeyCode::Char(ch)), 3, "⌃R search"));
+    }
+    script.push((ctrl('r'), 14, "⌃R older match"));
+    script.push((key(KeyCode::Enter), 24, "⏎ accept"));
+
+    let total: u64 = script.iter().map(|(_, hold, _)| hold).sum::<u64>() + 8;
+    let mut budget = frame % total;
+    let mut history = InputHistory::new();
+    for entry in [
+        "cargo test -p tuika --lib",
+        "explain the wrap solver",
+        "run the snapshot tests",
+        "summarise yesterday's PRs",
+    ] {
+        history.push(entry);
+    }
+    let mut state = TextAreaState::new();
+    let mut label = "draft";
+    for (event, hold, name) in &script {
+        if budget == 0 {
+            break;
+        }
+        let _ = history.handle(&mut state, event);
+        label = name;
+        budget = budget.saturating_sub(*hold);
+    }
+
+    let entries: Vec<Line<'static>> = history
+        .entries()
+        .iter()
+        .rev()
+        .map(|entry| {
+            let style = if Some(entry.as_str()) == history.search_match()
+                || (history.is_browsing() && *entry == state.text())
+            {
+                Style::default().fg(theme.accent)
+            } else {
+                Style::default().fg(theme.dim)
+            };
+            Line::from(Span::styled(format!("  {entry}"), style))
+        })
+        .collect();
+    let prompt = match history.search_query() {
+        Some(query) if history.search_failed() => format!(" failing reverse-i-search: {query}"),
+        Some(query) => format!(" reverse-i-search: {query}"),
+        None => format!(" {label}"),
+    };
+    let cursor_style = Style::default().add_modifier(Modifier::REVERSED);
+    let editor = DrawView::new(
+        move |area, surface: &mut Surface<'_>, ctx: &RenderCtx<'_>| {
+            TextArea::new(&state)
+                .placeholder("Ask anything…", Style::default().fg(ctx.theme.dim))
+                .render(area, surface, ctx);
+            if let Some((x, y)) = state.cursor_screen() {
+                let symbol = surface.buffer_mut()[(x, y)].symbol().to_string();
+                surface.set_string(x, y, &symbol, cursor_style);
+            }
+        },
+    );
+    view! {
+        col {
+            fixed(4) { node(Text::new(entries)) }
+            fixed(3) {
+                boxed(title = Line::from(Span::styled(" prompt ", theme.accent_style()))) {
+                    node(editor)
+                }
+            }
+            fixed(1) { node(Text::new(vec![Line::from(Span::styled(prompt, Style::default().fg(theme.muted)))])) }
+        }
+    }
+}
