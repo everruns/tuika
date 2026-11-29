@@ -4,12 +4,12 @@
   "benchmarks": {
     "frame_full.large": 95475650,
     "frame_windowed.large": 839035,
-    "one_shot.large": 6393125,
-    "one_shot.small": 266778,
+    "one_shot.large": 6553217,
+    "one_shot.small": 273506,
     "paging.large": 252164,
-    "reflow.mixed": 12122885,
+    "reflow.mixed": 12400113,
     "render.large": 821764,
     "render.small": 821712,
-    "streaming.mixed": 12306284
+    "streaming.mixed": 12588850
   }
 }
