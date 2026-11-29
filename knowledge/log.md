@@ -2,6 +2,11 @@
 
 ## 2026-11-29
 
+- **Markdown headings and dialog buttons for screen readers**
+  - `Markdown` records heading nodes from runs collected while flattening, and
+    `ConfirmDialog` reads its actions as buttons through `TabSelect::buttons`.
+    See [Accessibility](specs/accessibility.md).
+
 - **Clipboard reads over OSC 5522**
   - `term::clipboard_read` asks the terminal for clipboard data by MIME type
     and decodes the chunked reply. Inside a runner, a `ClipboardHandle` sends

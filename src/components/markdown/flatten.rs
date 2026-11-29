@@ -59,7 +59,31 @@ pub(super) fn flatten_linked<R: MarkdownBlockRenderer + ?Sized>(
     renderers: &R,
 ) -> (Vec<Line<'static>>, Vec<BufferLink>) {
     let mut images = Vec::new();
-    flatten_linked_into(items, width, theme, sheet, renderers, &mut images, None)
+    flatten_linked_into(
+        items,
+        width,
+        theme,
+        sheet,
+        renderers,
+        &mut images,
+        None,
+        None,
+    )
+}
+
+/// The rows one heading occupies in flattened output, so the
+/// [`Markdown`](super::Markdown) view can tell a screen reader "heading level
+/// 2" — the identity the styled lines no longer carry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct HeadingRun {
+    /// First flattened line of the heading.
+    pub line: u16,
+    /// Lines it spans: its wrapped rows, plus the reserved rows of a large one.
+    pub rows: u16,
+    /// Heading level, 1–6.
+    pub level: u8,
+    /// The heading's text, unwrapped.
+    pub text: String,
 }
 
 /// How many times larger a level-one heading is drawn when large headings are
@@ -70,6 +94,9 @@ pub(super) const LARGE_HEADING_SCALE: u8 = 2;
 /// Flatten into lines and links while collecting each reserved block image and
 /// its row, so [`Markdown`](super::Markdown) can overlay an
 /// [`Image`](crate::components::Image) at the matching screen rect.
+// Three optional collectors ride alongside the inputs; each caller opts into a
+// different subset, so a bundling struct would only move the noise.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn flatten_linked_into<R: MarkdownBlockRenderer + ?Sized>(
     items: &[MdItem],
     width: u16,
@@ -78,6 +105,7 @@ pub(super) fn flatten_linked_into<R: MarkdownBlockRenderer + ?Sized>(
     renderers: &R,
     images: &mut Vec<MarkdownImage>,
     mut sized: Option<&mut Vec<SizedRun>>,
+    mut headings: Option<&mut Vec<HeadingRun>>,
 ) -> (Vec<Line<'static>>, Vec<BufferLink>) {
     let mut out = Vec::new();
     let mut links = Vec::new();
@@ -97,6 +125,20 @@ pub(super) fn flatten_linked_into<R: MarkdownBlockRenderer + ?Sized>(
                 hanging,
                 heading,
             } => {
+                let start = out.len();
+                let mut note_heading = |out: &Vec<Line<'static>>| {
+                    if *heading == 0 {
+                        return;
+                    }
+                    if let Some(headings) = headings.as_deref_mut() {
+                        headings.push(HeadingRun {
+                            line: start.min(usize::from(u16::MAX)) as u16,
+                            rows: (out.len() - start).min(usize::from(u16::MAX)) as u16,
+                            level: *heading,
+                            text: spans.iter().map(|span| span.content.as_str()).collect(),
+                        });
+                    }
+                };
                 // A large heading wraps to the columns left once every glyph is
                 // `scale` wide, paints at normal size on its first row, and
                 // reserves the rows below for the sized glyphs. A host that does
@@ -124,6 +166,7 @@ pub(super) fn flatten_linked_into<R: MarkdownBlockRenderer + ?Sized>(
                             scale,
                         });
                     }
+                    note_heading(&out);
                     continue;
                 }
                 // The first row carries the marker and wraps to the indent
@@ -165,6 +208,7 @@ pub(super) fn flatten_linked_into<R: MarkdownBlockRenderer + ?Sized>(
                         }
                     }
                 }
+                note_heading(&out);
             }
             MdItem::CodeBlock {
                 language,

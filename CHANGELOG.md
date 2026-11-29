@@ -106,6 +106,10 @@ described in the release process begins with the entry below.
   overlays, and work inside tmux with `allow-passthrough on`. `Runner` and
   `AsyncRunner` pick them on Kitty and Ghostty when the backend's color depth
   is truecolor (each cell names its image in a 24-bit foreground).
+- Screen readers hear `Markdown` headings as headings, with their level
+  ("Install, heading level 1"), and a `ConfirmDialog`'s actions as buttons
+  ("Apply, button") instead of tabs. New `TabSelect::buttons` reads any
+  segmented control as a row of buttons; paint and input are unchanged.
 
 ### Changed
 

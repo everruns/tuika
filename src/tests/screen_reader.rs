@@ -159,3 +159,55 @@ fn a_dialog_is_read_alone_with_its_title_once() {
     let scene = Scene::new(element(Text::raw("behind"))).overlay(dialog.into_overlay());
     assert_eq!(read(&scene, 30, 8), "Apply changes?, dialog\nThree files.");
 }
+
+#[test]
+fn confirm_dialog_actions_read_as_buttons() {
+    let state = crate::components::ConfirmDialogState::new();
+    let dialog = crate::components::ConfirmDialog::new("Apply changes?", "Three files.", &state)
+        .confirm_label("Apply")
+        .into_dialog()
+        .size(30, 6);
+    let scene = Scene::new(element(Text::raw("behind"))).dialog(dialog);
+    let theme = Theme::default();
+    let frame = crate::access::AccessFrame::new();
+    let ctx = RenderCtx::new(&theme).with_access(&frame).with_focus(true);
+    let buffer = crate::testing::render_with_context(&scene, 34, 8, &ctx);
+    let document = frame.document(&buffer);
+    let text = document.to_string();
+    assert!(text.contains("Cancel, button"), "{text}");
+    assert!(text.contains("Apply, button"), "{text}");
+    assert!(!text.contains("tab"), "{text}");
+    assert_eq!(
+        document.focused().map(crate::access::Node::describe),
+        Some("Cancel, button".to_owned()),
+        "the highlighted action is the focused button"
+    );
+}
+
+#[test]
+fn tab_select_buttons_read_as_buttons() {
+    let buttons =
+        TabSelect::new(lines(&["No", "Yes"]), &TabSelectState::with_selected(1)).buttons();
+    assert_eq!(
+        read_focused(&buttons, 20, 1),
+        "No, button\nYes, button\nfocus: Yes, button"
+    );
+}
+
+#[test]
+fn markdown_headings_read_as_headings() {
+    let md = crate::components::Markdown::new("# Install\n\nRun it.\n\n### Flags\n\nNone.");
+    assert_eq!(
+        read(&md, 30, 8),
+        "Install, heading level 1\nRun it.\nFlags, heading level 3\nNone."
+    );
+}
+
+#[test]
+fn a_wrapped_markdown_heading_reads_once() {
+    let md = crate::components::Markdown::new("## A heading long enough to wrap\n\nBody.");
+    assert_eq!(
+        read(&md, 14, 8),
+        "A heading long enough to wrap, heading level 2\nBody."
+    );
+}

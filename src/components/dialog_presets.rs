@@ -140,7 +140,8 @@ impl ConfirmDialog {
                 Line::from(self.confirm_label),
             ],
             &state,
-        );
+        )
+        .buttons();
         configured_dialog(
             Dialog::new(self.title, element(DialogCopy::new(self.message)))
                 .actions(element(actions))
