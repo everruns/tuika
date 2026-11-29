@@ -910,7 +910,23 @@ pub(super) struct VisualRow<'a> {
 /// `(row, col)`, word-soft-wrapped to `width`. Reuses [`wrap_visual_rows`] so the
 /// rendered scroll offset and the placed cursor always agree with what's drawn.
 pub(super) fn visual_cursor_at(lines: &[String], row: usize, col: usize, width: u16) -> (u16, u16) {
-    let rows = wrap_visual_rows(lines, width);
+    visual_cursor_at_with(lines, row, col, width, &|_| None)
+}
+
+/// What a single-char grapheme displays as instead of itself — the label of an
+/// atomic chip — or `None` to show it as is.
+pub(super) type CellLabel<'a, 'b> = &'b dyn Fn(&str) -> Option<&'a str>;
+
+/// [`visual_cursor_at`] with chip labels substituted, as
+/// [`wrap_visual_rows_with`] lays them out.
+pub(super) fn visual_cursor_at_with<'a>(
+    lines: &'a [String],
+    row: usize,
+    col: usize,
+    width: u16,
+    label: CellLabel<'a, '_>,
+) -> (u16, u16) {
+    let rows = wrap_visual_rows_with(lines, width, label);
     let mut last_on_line: Option<(usize, &VisualRow)> = None;
     for (vi, vr) in rows.iter().enumerate() {
         if vr.logical > row {
@@ -948,6 +964,16 @@ pub(super) fn visual_cursor_at(lines: &[String], row: usize, col: usize, width: 
 /// the cursor can rest on a fresh line. Shared by [`visual_cursor_at`] (cursor
 /// math) and [`TextInput`] (rendering) so both wrap identically.
 pub(super) fn wrap_visual_rows<'a>(lines: &'a [String], width: u16) -> Vec<VisualRow<'a>> {
+    wrap_visual_rows_with(lines, width, &|_| None)
+}
+
+/// [`wrap_visual_rows`], with each grapheme `label` maps shown (and measured)
+/// as its label: an atomic chip is one buffer char but several cells wide.
+pub(super) fn wrap_visual_rows_with<'a>(
+    lines: &'a [String],
+    width: u16,
+    label: CellLabel<'a, '_>,
+) -> Vec<VisualRow<'a>> {
     let width = width.max(1);
     let mut rows = Vec::new();
     for (r, line) in lines.iter().enumerate() {
@@ -957,11 +983,19 @@ pub(super) fn wrap_visual_rows<'a>(lines: &'a [String], width: u16) -> Vec<Visua
             .map(|grapheme| {
                 let start = char_col;
                 char_col += grapheme.chars().count();
-                VisualCell {
-                    text: grapheme,
-                    start,
-                    end: char_col,
-                    width: grapheme_cols(grapheme),
+                match label(grapheme) {
+                    Some(shown) => VisualCell {
+                        text: shown,
+                        start,
+                        end: char_col,
+                        width: crate::width::str_cols(shown),
+                    },
+                    None => VisualCell {
+                        text: grapheme,
+                        start,
+                        end: char_col,
+                        width: grapheme_cols(grapheme),
+                    },
                 }
             })
             .collect();

@@ -406,6 +406,16 @@ place a borrowed view mutates state, chosen so a host never has to thread a
 size into `handle`. The clipboard stays the host's: the state returns selected
 text and never writes to the terminal.
 
+Chips are one buffer character each, drawn from Supplementary Private Use
+Area-B and mapped to a label and content in the state. Being one character is
+what makes them atomic for free: cursor motion, deletion, selection, and undo
+already treat a character as a unit, so no edit has to track chip ranges. Wrap
+and cursor math take a label lookup so a chip lays out at its label's width.
+Input from the user is scrubbed of that plane, so typed or pasted text can never
+forge a chip, and `text()` expands chips so what a host submits is the real
+content. Chip entries outlive deletion (undo may restore them) and are pruned
+with the undo history.
+
 `InputHistory` stands in front of an input rather than inside one: it takes Up,
 Down, and `Ctrl+R` only when they mean history (from the input's edge rows, or
 during a search) and forwards everything else, so the same history serves the

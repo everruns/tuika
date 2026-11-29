@@ -40,6 +40,12 @@ described in the release process begins with the entry below.
   newest; `Ctrl+R` starts a reverse incremental search (`Ctrl+R`/`Ctrl+S` step,
   `Enter` keeps, `Esc`/`Ctrl+G` restores). Persistence goes through a
   host-implemented `HistoryStore`.
+- `TextChip`: atomic spans in a `TextAreaState`, shown as a label, edited as
+  one character, and expanded to their content by `text()`.
+  `set_paste_chip_threshold` turns long pastes into `[Pasted 4,312 chars]`
+  chips; `insert_chip` and `replace_token_with_chip` cover mentions and file
+  references. `display_text()` returns the text as drawn, `chips()` lists them,
+  and `TextArea::chip_style` styles them (default `Theme::accent` on `surface`).
 - `term::program_resume`: the OSC 7577 Program Resume Protocol. `Reporter`
   tells a terminal that restores panes (such as Rex) which command would bring
   the program back, signing each report with the token from `OSC7577_TOKEN`

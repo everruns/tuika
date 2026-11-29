@@ -118,7 +118,7 @@ pub use tab_select::{TabSelect, TabSelectState};
 pub use table::{Column, Table};
 pub use tabs::{Tabs, TabsState};
 pub use text::{Paragraph, Text, Wrap};
-pub use textarea::{TextArea, TextAreaState, TextPos};
+pub use textarea::{TextArea, TextAreaState, TextChip, TextPos};
 pub use textinput::{
     SingleLineInputState, TextInput, TextInputMode, TextInputState, TextSpan, Token, Trigger,
     TriggerAnchor,

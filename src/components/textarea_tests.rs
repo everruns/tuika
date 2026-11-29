@@ -657,3 +657,123 @@ mod properties {
         }
     }
 }
+
+mod chips {
+    use super::*;
+
+    fn pasted(n: usize) -> String {
+        "x".repeat(n)
+    }
+
+    #[test]
+    fn a_long_paste_becomes_a_chip_that_expands_on_text() {
+        let mut state = TextAreaState::from_text("see ");
+        state.set_paste_chip_threshold(Some(100));
+        assert_eq!(
+            state.handle(&Event::Paste(pasted(4312))),
+            InputOutcome::Changed
+        );
+        assert_eq!(state.display_text(), "see [Pasted 4,312 chars]");
+        assert_eq!(state.text(), format!("see {}", pasted(4312)));
+        assert_eq!(state.line_count(), 1);
+        assert_eq!(state.cursor(), (0, 5), "the chip is one char");
+        let chips = state.chips();
+        assert_eq!(chips.len(), 1);
+        assert_eq!(chips[0].0, (0, 4));
+        assert_eq!(chips[0].1.label, "[Pasted 4,312 chars]");
+
+        // A short paste is inserted as text.
+        state.handle(&Event::Paste("ok".into()));
+        assert!(state.display_text().ends_with("]ok"));
+    }
+
+    #[test]
+    fn a_chip_moves_and_deletes_as_one_and_undo_restores_it() {
+        let mut state = TextAreaState::from_text("a");
+        state.insert_chip("@lib.rs", "src/lib.rs");
+        type_str(&mut state, "b");
+        assert_eq!(state.text(), "asrc/lib.rsb");
+        state.handle(&key(KeyCode::Left));
+        state.handle(&key(KeyCode::Left));
+        assert_eq!(state.cursor(), (0, 1));
+        state.handle(&key(KeyCode::Delete));
+        assert_eq!(state.text(), "ab");
+        state.undo();
+        assert_eq!(state.text(), "asrc/lib.rsb");
+        // Selecting over it copies the content.
+        state.select_all();
+        assert_eq!(state.selected_text().as_deref(), Some("asrc/lib.rsb"));
+    }
+
+    #[test]
+    fn chips_render_as_styled_labels_and_wrap_as_one_unit() {
+        let theme = rainbow_theme();
+        let mut state = TextAreaState::from_text("ab ");
+        state.insert_chip("[chip]", "content");
+        type_str(&mut state, " z");
+        let area = Rect::new(0, 0, 12, 2);
+        let buffer = paint(&TextArea::new(&state), &theme, area, area);
+        assert_eq!(row(&buffer, 0), "ab [chip] z");
+        for x in 3..9 {
+            let cell = &buffer[(x, 0)];
+            assert_eq!((cell.fg, cell.bg), (theme.accent, theme.surface), "x={x}");
+        }
+        assert_ne!(buffer[(0, 0)].bg, theme.surface);
+        assert_eq!(state.cursor_screen(), Some((11, 0)));
+
+        // Narrower than the line: the chip wraps whole to the next row.
+        let area = Rect::new(0, 0, 7, 3);
+        let buffer = paint(&TextArea::new(&state), &theme, area, area);
+        assert_eq!(row(&buffer, 0), "ab");
+        assert_eq!(row(&buffer, 1), "[chip]");
+        assert_eq!(row(&buffer, 2), "z");
+        // Clicking anywhere on the label lands before or after it, never inside.
+        state.handle(&mouse(MouseKind::Down(MouseButton::Left), 4, 1));
+        assert_eq!(state.cursor(), (0, 3));
+    }
+
+    #[test]
+    fn typed_or_pasted_chip_plane_chars_cannot_forge_a_chip() {
+        let mut state = TextAreaState::new();
+        state.insert_chip("[secret]", "hidden");
+        let forged = '\u{100000}';
+        state.insert_char(forged);
+        state.handle(&Event::Paste(format!("{forged}")));
+        state.set_cursor(0, 0);
+        assert_eq!(state.chips().len(), 1);
+        assert_eq!(state.text(), "hidden\u{FFFD}\u{FFFD}");
+        let state = TextAreaState::from_text(&format!("{forged}"));
+        assert_eq!(state.text(), "\u{FFFD}");
+    }
+
+    #[test]
+    fn a_completed_token_can_become_a_chip() {
+        let mut state = TextAreaState::from_text("open @li");
+        let token = state.active_token(&[Trigger::new('@')]).unwrap();
+        state.replace_token_with_chip(&token, "@lib.rs", "@src/components/lib.rs");
+        assert_eq!(state.display_text(), "open @lib.rs");
+        assert_eq!(state.text(), "open @src/components/lib.rs");
+    }
+
+    #[test]
+    fn clear_history_drops_chips_no_longer_in_the_buffer() {
+        let mut state = TextAreaState::new();
+        state.set_paste_chip_threshold(Some(1));
+        state.paste("long text");
+        state.clear();
+        state.undo();
+        assert_eq!(state.text(), "long text", "undo brings the chip back");
+        state.clear();
+        state.clear_history();
+        assert!(!state.undo());
+        assert!(state.chips.is_empty());
+    }
+
+    #[test]
+    fn thousands_are_grouped() {
+        assert_eq!(group_thousands(0), "0");
+        assert_eq!(group_thousands(999), "999");
+        assert_eq!(group_thousands(1000), "1,000");
+        assert_eq!(group_thousands(1234567), "1,234,567");
+    }
+}

@@ -580,6 +580,15 @@ const DEMOS: &[Demo] = &[
     )
     .recorded_for(12),
     demo(
+        "text_chips",
+        "TextChip",
+        "long pastes and mentions as atomic chips",
+        10,
+        true,
+        scene_text_chips,
+    )
+    .recorded_for(10),
+    demo(
         "hyperlink",
         "Hyperlink",
         "OSC 8 links — clickable URLs in the transcript",

@@ -2,6 +2,11 @@
 
 ## 2026-11-29
 
+- **Chips as single characters**
+  - Long pastes and host mentions become atomic `TextChip`s stored as one
+    private-use char each, so existing edit and undo logic treats them as a
+    unit. See [Architecture](specs/architecture.md).
+
 - **Prompt history in front of the input**
   - `InputHistory` recalls and reverse-searches entries for any text input
     through `HistoryTarget`, and persists through a host `HistoryStore`. See
@@ -67,6 +72,7 @@ minor release for the accumulated public API changes.
     image id, so pictures scroll, clip, and sit under overlays like text, and
     tmux works through passthrough. Ids are assigned at record time and
     survive `invalidate`. See [Image rendering](specs/images.md).
+
 - **Probe Kitty keyboard support**
   - The startup probe also asks `CSI ? u`; its answer, not the environment,
     decides `Capabilities::kitty_keyboard`. The fence is now DA1's CSI final
