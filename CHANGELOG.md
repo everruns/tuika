@@ -15,6 +15,14 @@ described in the release process begins with the entry below.
 
 ### Added
 
+- `TextArea` + `TextAreaState`: a multi-line editor on the `TextInputState`
+  buffer, with Shift-extended selection (`selection`, `selected_text`, `cut`,
+  `select_all`), undo and redo that group typing by word and restore the
+  selection an edit replaced, word motions that stop at punctuation and line
+  boundaries, Up/Down by wrapped row with a remembered column, Page Up/Down,
+  mouse click/drag/Shift+click selection and wheel scrolling, optional line
+  numbers, and syntax colouring through the `Highlighter` trait.
+  `TextAreaState` implements `InputTarget`. New `TextPos` alias.
 - `term::program_resume`: the OSC 7577 Program Resume Protocol. `Reporter`
   tells a terminal that restores panes (such as Rex) which command would bring
   the program back, signing each report with the token from `OSC7577_TOKEN`
@@ -74,6 +82,11 @@ described in the release process begins with the entry below.
   placement stretched it to fill them, so an image whose aspect differs from its
   cell box is letterboxed rather than distorted. Set
   `KittyPlacement::Direct` on the layer for the previous behaviour.
+
+### Fixed
+
+- `TextInputState::replace_token` now counts as a text change, so `handle`
+  callers and revision-based checks see the edit.
 
 ### Breaking Changes
 
