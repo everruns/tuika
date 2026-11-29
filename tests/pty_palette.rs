@@ -97,6 +97,15 @@ fn run_inherit(args: &[&str], answer: Option<Vec<u8>>) -> Run {
     for arg in args {
         cmd.arg(arg);
     }
+    if answer.is_some() {
+        // This terminal answers from a polling thread, which a loaded runner
+        // can delay past the example's 100 ms default. If the probe gives up
+        // first, the example exits and writing the answer fails with EIO. A
+        // real reply ends the wait at the fence, so a long ceiling costs
+        // nothing; the silent-terminal tests keep the default.
+        cmd.arg("--probe-timeout-ms");
+        cmd.arg("10000");
+    }
 
     let mut child = pair.slave.spawn_command(cmd).expect("spawn inherit");
     drop(pair.slave);
