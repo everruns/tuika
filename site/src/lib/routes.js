@@ -1,4 +1,5 @@
 export const GUIDE_SLUGS = Object.freeze([
+  "accessibility",
   "charts",
   "components",
   "devtools",
