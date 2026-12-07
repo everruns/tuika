@@ -13,8 +13,109 @@ described in the release process begins with the entry below.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-07
+
+Released alongside `tuika-codeformatters` 0.10.0, `tuika-mermaid` 0.7.0,
+`tuika-html` 0.5.0 and `tuika-charts` 0.5.0. Every companion now uses tuika 0.15;
+`tuika-charts` needs it for the new sextant and octant blitters.
+
+### Highlights
+
+**A real multi-line editor.** `TextArea` adds selection, word-grouped undo and
+redo, wrapped-row navigation, mouse selection, and line numbers, with
+`InputHistory` recall and reverse search and `TextChip`s that fold long pastes
+and mentions into one atomic token.
+
+![TextArea demo](https://raw.githubusercontent.com/everruns/tuika/v0.15.0/docs/demos/textarea.gif)
+
+**Prompts and a command palette.** `Prompt` asks for a value or a pick in a
+modal panel, and `Prompt::commands` turns the keymap catalog into a fuzzy
+command palette.
+
+![Prompt demo](https://raw.githubusercontent.com/everruns/tuika/v0.15.0/docs/demos/prompt.gif)
+
+Also new: a screen-reader mode with reduced motion, key modes in the keymap,
+the OS dark/light color scheme followed live, OSC 7501 program status and
+OSC 7577 resume reports owned by the runner, desktop notifications, window
+titles, in-app clipboard reads, translucent overlays, sextant and octant
+blitters, Kitty images through Unicode placeholders, and truecolor
+downsampling for 256- and 16-color terminals.
+
+### Breaking Changes
+
+- `Backdrop` gained a `Tint { color, alpha }` variant and is now
+  `#[non_exhaustive]`, so an exhaustive `match` on it needs a wildcard arm.
+- `keymap::Dispatch` gained a `Consumed` variant: the keymap used the key
+  itself (Escape left a key mode, or the key was blocked or unbound in an
+  exclusive mode) and the host should ignore it. Exhaustive matches on
+  `Dispatch` need an arm for it; a keymap that never enters a mode never
+  returns it.
+- `Capabilities` gained the public field `rex`. Struct-literal construction
+  must set it; `from_env`, `from_env_parts`, and `query` fill it.
+- `term::attention::Protocol` gained `Osc99` (kitty, foot, Ghostty) and is now
+  `#[non_exhaustive]`, so an exhaustive `match` on it needs a wildcard arm.
+- `Event` gained the `Clipboard` variant, so an exhaustive `match` on it needs
+  a new arm.
+
 ### Added
 
+- `Prompt` + `PromptPanel`, a modal input or pick prompt on Rex's
+  `ui.input` / `ui.pick` model: title, placeholder, starting value, confirm
+  label, and timeout; `PromptItem`s with subtitle, icon, detail, and keywords;
+  `multiple()` with pre-ticked items; `allow_other()` free-text answers; and a
+  fixed `NoAnswer` reason (`Cancelled`, `Timeout`). `Prompt::commands` is a
+  command palette over the keymap catalog, and `Prompt::source` adds more item
+  sources. New `prompt` gallery scene.
+- Keymap key modes: bind inside a mode with `"resize/left"` (or
+  `Layer::mode`), then `Keymap::enter_mode` / `enter_mode_once` /
+  `exit_mode` / `exit_all_modes` drive a mode stack checked newest first.
+  Unbound keys fall through to lower modes and the base keymap unless the
+  `Mode` is `exclusive()`; Escape leaves the top mode unless it binds Escape or
+  sets `escape_exits(false)`; `Mode::block` makes a key do nothing inside a
+  mode. `current_mode` / `active_modes` feed a mode indicator, and hints,
+  `bindings`, `diagnostics`, and `dump` all understand modes. `Mode` joins the
+  prelude.
+- Color downsampling. `Runner` and `AsyncRunner` detect the terminal's color
+  depth (`term::capabilities::ColorDepth::from_env`) and, on a terminal known
+  to be limited (the Linux console and other 16-color `TERM`s, Apple Terminal),
+  map every truecolor cell to the nearest color the terminal has — the xterm 256-color cube and gray
+  ramp, or the sixteen ANSI colors — so a hex theme no longer garbles on a 256-
+  or 16-color terminal. Override with `Runner::with_color_depth` /
+  `AsyncRunner::with_color_depth`; a caller-supplied backend opts in with
+  `CrosstermBackend::with_color_depth` or `HyperlinkBackend::with_color_depth`.
+  `Color::downsample` exposes the mapping. Only the emitted bytes change: the
+  buffer, and every test that reads cells, keeps the theme's own colors.
+- Built-in components record screen-reader semantics: `SelectList`, `Tabs`,
+  `TabSelect`, `TextInput`, `ProgressBar`, `ToastList`, `TreeList`, `Table`,
+  `KeyedTable`, titled `Boxed` panels, `Form` fields, and `Dialog`; spinners
+  are marked as decoration.
+- Screen-reader mode: `Runner::with_screen_reader` /
+  `AsyncRunner::with_screen_reader` with `access::ScreenReader` (`Auto` by
+  default, following `TUIKA_SCREEN_READER`). The run stays on the main screen,
+  paints off screen, and speaks only what changed through `access::Narrator`;
+  `access::read` paints a view and returns its `Document`.
+- Reduced motion: `TUIKA_REDUCED_MOTION` (or screen-reader mode) makes
+  spinners, activity glyphs, and indeterminate progress hold a still frame.
+  New: `RenderCtx::with_reduced_motion` / `reduced_motion`,
+  `access::prefers_reduced_motion`, and `access::REDUCED_MOTION_ENV`.
+- `docs/accessibility.md`, a public guide to screen-reader mode, labels,
+  reduced motion, and testing.
+- Translucent overlays. `Backdrop::tint(color, alpha)` blends a color over the
+  layers behind an overlay instead of dimming them, and
+  `SceneOverlay::opacity(alpha)` makes a layer semi-transparent: its background
+  blends with what it covers, and the content beneath shows through wherever it
+  drew nothing. `Dialog` gains matching `backdrop` and `opacity` builders.
+  Colors without an RGB value (an ANSI-palette theme) fall back to dimming and
+  an opaque layer.
+- Higher-resolution blitters. `framebuffer::Blitter` selects how pixels pack
+  into glyphs: `HalfBlock` (the default), `Quadrant`, `Sextant` (2×3),
+  `Octant` (2×4, Unicode 16), or `Braille`, with the new `SEXTANTS` and
+  `OCTANTS` glyph tables beside `QUADRANTS`. `FrameBufferView::blitter` uses
+  it, and `Image::mosaic(blitter)` draws the picture from cells instead of the
+  alt text when the terminal has no graphics protocol.
+- `tuika-charts`: `Chart::blitter` packs cell-mode lines, areas, and bands into
+  sextant or octant sub-cells instead of quadrants. This uses tuika's new
+  `Blitter`, so the next `tuika-charts` release needs the next `tuika`.
 - Follow the OS dark/light setting while the app runs. `Runner` and
   `AsyncRunner` gained `follow_color_scheme(light, dark)`, which subscribes to
   the terminal's color-scheme reports (mode 2031: kitty, Ghostty, Contour, foot,
@@ -131,14 +232,40 @@ described in the release process begins with the entry below.
 - `TextInputState::replace_token` now counts as a text change, so `handle`
   callers and revision-based checks see the edit.
 
-### Breaking Changes
+### What's Changed
 
-- `Capabilities` gained the public field `rex`. Struct-literal construction
-  must set it; `from_env`, `from_env_parts`, and `query` fill it.
-- `term::attention::Protocol` gained `Osc99` (kitty, foot, Ghostty) and is now
-  `#[non_exhaustive]`, so an exhaustive `match` on it needs a wildcard arm.
-- `Event` gained the `Clipboard` variant, so an exhaustive `match` on it needs
-  a new arm.
+* fix(site): patch cross-spawn Dependabot alerts (#209)
+* chore(deps): bump the cargo-minor-and-patch group with 2 updates (#208) by @dependabot
+* test(pty): give the answered palette probe room on a slow runner (#207)
+* feat(access): read markdown headings and dialog actions (#206)
+* fix(scene): measure scenes large enough for their overlays (#205)
+* chore(deps): bump lru to 0.18.2 for its soundness fix (#204)
+* feat(runner): read the clipboard in-app through OSC 5522 (#203)
+* feat(components): add text chips for long pastes and mentions (#202)
+* feat(components): add Prompt input/pick API and command palette (#201)
+* feat(access): reduced motion and an accessibility guide (#200)
+* feat(components): add InputHistory with recall and reverse search (#199)
+* feat(runner): follow the terminal's dark/light color scheme (#185)
+* feat(keymap): add key modes with a mode stack (#184)
+* feat(access): screen-reader mode for the runners (#183)
+* feat(components): add TextArea editor with selection and undo (#177)
+* feat(image): show Kitty images through Unicode placeholders (#182)
+* chore(deps): bump tree-sitter-c-sharp from 0.23.5 to 0.24.0 (#198) by @dependabot
+* chore(deps): bump tree-sitter-php from 0.25.1 to 0.25.2 in the cargo-minor-and-patch group (#197) by @dependabot
+* feat(term): send desktop notifications from the runner (#196)
+* feat(components): add status badges for tabs and trees (#195)
+* feat(term): add window titles with restore and detect Rex (#194)
+* feat(testing): record OSC 7501 status reports in tests (#193)
+* feat(term): report task trees as OSC 7501 child records (#192)
+* feat(term): read the OSC 7501 detection reply and adapt reports (#191)
+* feat(framebuffer): add sextant and octant blitters (#190)
+* feat(runner): own OSC 7501 program status from one value (#172)
+* feat(scene): add translucent overlays (#174)
+* feat(term): downsample truecolor to the terminal's color depth (#173)
+* feat(term): add OSC 7577 program resume reports (#189)
+* chore(deps): bump vt100 from 0.16.2 to 0.18.1 (with fixes) (#188) by @everruns-housekeeping
+* chore(deps): bump dtolnay/rust-toolchain from e2a55d2ffb04f378e9626c28d38b36d230d1e12f to df2a88e9fe4098bad09cb42c3dec7187f15861fc (#162) by @dependabot
+* chore(deps): bump the cargo-minor-and-patch group with 2 updates (#163) by @dependabot
 
 ## [0.14.0] - 2026-11-24
 
@@ -157,13 +284,6 @@ original text, while keeping the selection anchored to content.
 
 - `Capabilities` gained the public field `kitty_keyboard`. Struct-literal
   construction must set it; `from_env`, `from_env_parts`, and `query` fill it.
-- `Backdrop` gained a `Tint { color, alpha }` variant and is now
-  `#[non_exhaustive]`, so an exhaustive `match` on it needs a wildcard arm.
-- `keymap::Dispatch` gained a `Consumed` variant: the keymap used the key
-  itself (Escape left a key mode, or the key was blocked or unbound in an
-  exclusive mode) and the host should ignore it. Exhaustive matches on
-  `Dispatch` need an arm for it; a keymap that never enters a mode never
-  returns it.
 - `tuika-charts`: `SeriesKind` gained a `Band { lower }` variant, and `Series`
   gained the public fields `dashed` and `legend`. Exhaustive matches on
   `SeriesKind` and struct-literal `Series` construction must be updated; the
@@ -200,22 +320,7 @@ original text, while keeping the selection anchored to content.
   Notification text is bounded and strips terminal controls. The focus guard
   restores reporting on errors and early returns. Hosts own consent, focus,
   unread state and deduplication; unsupported terminals keep the in-app fallback.
-- `Prompt` + `PromptPanel`, a modal input or pick prompt on Rex's
-  `ui.input` / `ui.pick` model: title, placeholder, starting value, confirm
-  label, and timeout; `PromptItem`s with subtitle, icon, detail, and keywords;
-  `multiple()` with pre-ticked items; `allow_other()` free-text answers; and a
-  fixed `NoAnswer` reason (`Cancelled`, `Timeout`). `Prompt::commands` is a
-  command palette over the keymap catalog, and `Prompt::source` adds more item
-  sources. New `prompt` gallery scene.
-- Keymap key modes: bind inside a mode with `"resize/left"` (or
-  `Layer::mode`), then `Keymap::enter_mode` / `enter_mode_once` /
-  `exit_mode` / `exit_all_modes` drive a mode stack checked newest first.
-  Unbound keys fall through to lower modes and the base keymap unless the
-  `Mode` is `exclusive()`; Escape leaves the top mode unless it binds Escape or
-  sets `escape_exits(false)`; `Mode::block` makes a key do nothing inside a
-  mode. `current_mode` / `active_modes` feed a mode indicator, and hints,
-  `bindings`, `diagnostics`, and `dump` all understand modes. `Mode` joins the
-  prelude.
+
 - Keymap command catalog, diagnostics, leader key, and dump:
   `Keymap::command` registers a `CommandInfo` (id, title, description,
   category, keywords) and `Keymap::search_commands` ranks the catalog with the
@@ -226,16 +331,6 @@ original text, while keeping the selection anchored to content.
   chord `"<leader> f"` specs start with. Every binding records the source line
   that declared it, which `Keymap::bindings` and the plain-text `Keymap::dump`
   report. `CommandInfo` joins the prelude.
-- Color downsampling. `Runner` and `AsyncRunner` detect the terminal's color
-  depth (`term::capabilities::ColorDepth::from_env`) and, on a terminal known
-  to be limited (the Linux console and other 16-color `TERM`s, Apple Terminal),
-  map every truecolor cell to the nearest color the terminal has — the xterm 256-color cube and gray
-  ramp, or the sixteen ANSI colors — so a hex theme no longer garbles on a 256-
-  or 16-color terminal. Override with `Runner::with_color_depth` /
-  `AsyncRunner::with_color_depth`; a caller-supplied backend opts in with
-  `CrosstermBackend::with_color_depth` or `HyperlinkBackend::with_color_depth`.
-  `Color::downsample` exposes the mapping. Only the emitted bytes change: the
-  buffer, and every test that reads cells, keeps the theme's own colors.
 - Screen-reader semantics, the first part of an accessibility mode: the new
   `access` module (`Role`, `Node`, `AccessFrame`, `Document`, and the
   `Semantic` wrapper), `RenderCtx::with_access` / `access` / `record_access`,
@@ -256,21 +351,6 @@ original text, while keeping the selection anchored to content.
   new `FocusRegistry::request_focus` (focus an id once the next frame
   registers it) and `FocusRegistry::focused` (the base-ring focus, ignoring
   overlay ownership).
-- Built-in components record screen-reader semantics: `SelectList`, `Tabs`,
-  `TabSelect`, `TextInput`, `ProgressBar`, `ToastList`, `TreeList`, `Table`,
-  `KeyedTable`, titled `Boxed` panels, `Form` fields, and `Dialog`; spinners
-  are marked as decoration.
-- Screen-reader mode: `Runner::with_screen_reader` /
-  `AsyncRunner::with_screen_reader` with `access::ScreenReader` (`Auto` by
-  default, following `TUIKA_SCREEN_READER`). The run stays on the main screen,
-  paints off screen, and speaks only what changed through `access::Narrator`;
-  `access::read` paints a view and returns its `Document`.
-- Reduced motion: `TUIKA_REDUCED_MOTION` (or screen-reader mode) makes
-  spinners, activity glyphs, and indeterminate progress hold a still frame.
-  New: `RenderCtx::with_reduced_motion` / `reduced_motion`,
-  `access::prefers_reduced_motion`, and `access::REDUCED_MOTION_ENV`.
-- `docs/accessibility.md`, a public guide to screen-reader mode, labels,
-  reduced motion, and testing.
 - `term::capabilities` probes the Kitty keyboard protocol: `query` and
   `query_with_palette` also send `KITTY_KEYBOARD_QUERY` (`CSI ? u`) and set
   `Capabilities::kitty_keyboard` from the terminal's answer, so a host can tell
@@ -317,22 +397,6 @@ original text, while keeping the selection anchored to content.
   instead of re-deriving the layout by hand. `RenderCtx::is_layout_pass` tells a
   view with side effects that the pass is layout-only; `Image` uses it to skip
   recording a placement.
-- Translucent overlays. `Backdrop::tint(color, alpha)` blends a color over the
-  layers behind an overlay instead of dimming them, and
-  `SceneOverlay::opacity(alpha)` makes a layer semi-transparent: its background
-  blends with what it covers, and the content beneath shows through wherever it
-  drew nothing. `Dialog` gains matching `backdrop` and `opacity` builders.
-  Colors without an RGB value (an ANSI-palette theme) fall back to dimming and
-  an opaque layer.
-- Higher-resolution blitters. `framebuffer::Blitter` selects how pixels pack
-  into glyphs: `HalfBlock` (the default), `Quadrant`, `Sextant` (2×3),
-  `Octant` (2×4, Unicode 16), or `Braille`, with the new `SEXTANTS` and
-  `OCTANTS` glyph tables beside `QUADRANTS`. `FrameBufferView::blitter` uses
-  it, and `Image::mosaic(blitter)` draws the picture from cells instead of the
-  alt text when the terminal has no graphics protocol.
-- `tuika-charts`: `Chart::blitter` packs cell-mode lines, areas, and bands into
-  sextant or octant sub-cells instead of quadrants. This uses tuika's new
-  `Blitter`, so the next `tuika-charts` release needs the next `tuika`.
 - `tuika-charts`: `Series::band` fills between two edges (percentile ranges,
   confidence intervals); `Chart::reference` with `Reference::value` /
   `Reference::position` draws labelled, optionally dashed threshold and event
