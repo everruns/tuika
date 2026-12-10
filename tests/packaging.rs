@@ -160,6 +160,7 @@ fn in_repo_application_recordings_are_excluded_from_the_package() {
 fn benchmark_results_are_excluded_from_every_package() {
     for package in [
         "tuika",
+        "tuika-accesskit",
         "tuika-charts",
         "tuika-codeformatters",
         "tuika-html",

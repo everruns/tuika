@@ -7,6 +7,10 @@
     accessibility API. Terminal focus reporting became `Event::FocusGained` /
     `Event::FocusLost`, because a windowless bridge must follow the
     terminal's focus. See [Accessibility](specs/accessibility.md).
+  - `tuika-accesskit` implements it over AccessKit's AT-SPI adapter, verified
+    against Orca 46: items are spoken as the selection moves, the status line
+    is a live region, an AT-SPI click becomes arrow keys plus Enter, and a
+    background repaint no longer pulls Orca back into the app.
 
 ## 2026-11-29
 

@@ -68,7 +68,9 @@ can say what a frame *means* without each host writing a second UI.
   terminal process *can* reach the desktop's AT-SPI bus on Linux, and Orca
   will speak a tree it publishes (verified 2026-12 in xterm and a VTE
   terminal), but the adapters are heavy (D-Bus, async runtimes), so core
-  defines `access::AccessBridge` and a companion crate implements it.
+  defines `access::AccessBridge` and `tuika-accesskit` implements it over
+  AccessKit's AT-SPI adapter. The macOS and Windows adapters attach to a
+  native window a terminal process does not have, so the bridge is inert there.
 - A bridge must follow the terminal's real focus. A windowless process that
   claims focus for its whole run pulls the screen reader back into the app
   while the user works in another window. The runner therefore turns on focus
@@ -79,6 +81,13 @@ can say what a frame *means* without each host writing a second UI.
   text: `Line::depth` carries the container nesting the document already
   computes, and `Node::id` lets a host pin identity where the label changes.
   Unset, identity is derived from tree position, role, and set position.
+- Orca acts on a selection change from a window that is not active, so
+  `tuika-accesskit` holds frames back while the terminal is unfocused and
+  publishes the latest when focus returns.
+- `tuika-accesskit` maps platform actions to keys rather than adding an action
+  event: Focus on a member of the focused set becomes the arrow keys that move
+  the selection there, Click adds Enter. Components stay unaware of bridges;
+  hosts override the mapping per action.
 - Bridge input (a screen reader pressing a button) is injected between frames
   as ordinary `Event`s, so applications need no new handling path. A bridge
   wakes the loop through the `RedrawHandle` it is given at attach.
