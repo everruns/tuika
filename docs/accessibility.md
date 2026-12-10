@@ -166,8 +166,10 @@ it publishes each frame to the operating system's accessibility tree, so a
 screen reader such as Orca reads the app as structured objects (a list, its
 items, which one has focus) the way it reads a native application.
 
-tuika defines the boundary as the `access::AccessBridge` trait. The platform
-code lives in a companion crate, so tuika itself keeps no platform dependencies.
+tuika defines the boundary as the `access::AccessBridge` trait, and
+[`tuika-accesskit`](https://crates.io/crates/tuika-accesskit) implements it over
+AccessKit's AT-SPI adapter (Linux and the BSDs). The platform code lives in that
+companion crate, so tuika itself takes on no platform dependencies.
 Attach a bridge with `Runner::with_access_bridge` or
 `AsyncRunner::with_access_bridge`. The runner then:
 

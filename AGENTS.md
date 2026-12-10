@@ -55,10 +55,11 @@ repository, so keep it short, factual, and project-specific.
 
 This is a small Cargo **workspace**: the root package is the `tuika` library;
 `crates/tuika-codeformatters/` is the tree-sitter `Highlighter`,
-`crates/tuika-mermaid/` is the mmdflux `MarkdownBlockRenderer`, and
+`crates/tuika-mermaid/` is the mmdflux `MarkdownBlockRenderer`,
 `crates/tuika-html/` is the html5ever `MarkdownBlockRenderer` (plus its own `Html`
-view). All three are published separately so tuika core stays grammar-,
-diagram-engine-, and HTML-parser-free.
+view), and `crates/tuika-accesskit/` is the AccessKit `access::AccessBridge`
+(AT-SPI, so Linux/BSD only). They are published separately so tuika core stays
+grammar-, diagram-engine-, HTML-parser-, and platform-accessibility-free.
 Cargo defaults to the root package only, so pass `--workspace` to cover the
 member too — an API change that breaks `tuika-codeformatters` is otherwise
 invisible locally and fails in CI. For touched code:

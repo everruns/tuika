@@ -1,0 +1,34 @@
+[package]
+name = "tuika-accesskit"
+version = "0.1.0"
+# Identity, MSRV, and license come from `[workspace.package]` in the root
+# manifest — see the comment there for what is and isn't shared.
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Platform accessibility for tuika apps: publish each frame to AT-SPI through AccessKit, so screen readers like Orca read it as native UI."
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["tui", "accessibility", "accesskit", "screen-reader", "terminal"]
+categories = ["accessibility", "command-line-interface"]
+
+[dependencies]
+# Tracks the *published* tuika: `access::AccessBridge` first ships in the
+# release after 0.15.0, so this crate cannot be published before it. The
+# release process owns the bump; see `knowledge/processes/release.md`.
+tuika = { version = "0.15.0", path = "../.." }
+# The AccessKit schema. Platform-free, so the tree translation builds and is
+# tested everywhere.
+accesskit = "0.25"
+
+# AT-SPI over D-Bus is the only adapter a windowless terminal process can use;
+# the macOS and Windows adapters attach to a native window. zbus and its async
+# runtime are why this is a companion crate and not part of tuika.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+accesskit_unix = "0.24"
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

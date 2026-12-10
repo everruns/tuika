@@ -37,7 +37,7 @@ their own views. A `ratatui-core` major bump is also breaking, because the
 | Target | Surface | How users install |
 | --- | --- | --- |
 | GitHub Release | tag `vX.Y.Z`, source archive | `gh release view vX.Y.Z` |
-| crates.io | `tuika`, `tuika-codeformatters`, `tuika-mermaid`, and `tuika-html` | `cargo add tuika` |
+| crates.io | `tuika`, `tuika-codeformatters`, `tuika-mermaid`, `tuika-html`, `tuika-charts`, and `tuika-accesskit` | `cargo add tuika` |
 
 There are no binaries and no package-manager formulae: tuika is a library.
 
@@ -60,8 +60,8 @@ a broken clone. That case is spelled out in the release skill's sync step.
 
 ## Independent crate versions
 
-`tuika`, `tuika-codeformatters`, `tuika-mermaid`, and `tuika-html` version
-independently. The
+`tuika` and each companion crate (`tuika-codeformatters`, `tuika-mermaid`,
+`tuika-html`, `tuika-charts`, `tuika-accesskit`) version independently. The
 repository's tag tracks the **root package** (`tuika`), because the tag names the
 repository state, and `release.yml` reads the version from the root
 `Cargo.toml`.

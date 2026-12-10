@@ -26,6 +26,12 @@ described in the release process begins with the entry below.
   label changes, and `access::Line::depth` for the container nesting of each
   line of a `Document`.
 
+### Companion crates
+
+- New crate `tuika-accesskit` 0.1.0: an `AccessBridge` over AccessKit's AT-SPI
+  adapter, so screen readers such as Orca read tuika apps as native UI on Linux
+  and the BSDs.
+
 ### Changed
 
 - **Breaking:** `Event` has two new variants and is now `#[non_exhaustive]`;

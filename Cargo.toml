@@ -5,6 +5,7 @@
 # packaging, so the members' sources never land in tuika's `.crate`.
 [workspace]
 members = [
+    "crates/tuika-accesskit",
     "crates/tuika-charts",
     "crates/tuika-codeformatters",
     "crates/tuika-html",

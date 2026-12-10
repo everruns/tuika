@@ -1090,9 +1090,12 @@ The separately published companion crates live in this repository:
 - [`tuika-html`](crates/tuika-html/) lays out block-level HTML with html5ever —
   inside Markdown through the `MarkdownBlockRenderer` boundary, or standalone
   through its own [`Html`](https://github.com/everruns/tuika/blob/v0.15.0/docs/components/markdown-code.md#html) component.
+- [`tuika-accesskit`](crates/tuika-accesskit/) publishes every frame to the
+  desktop accessibility tree through AccessKit, so screen readers such as Orca
+  read the app as native UI.
 
-All four keep specialized rendering and heavier parsers or grammars out of
-tuika core.
+All five keep specialized rendering and heavier parsers or grammars out of
+tuika core, and platform accessibility code out of it as well.
 
 ## License
 
