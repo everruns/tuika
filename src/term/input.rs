@@ -410,6 +410,12 @@ fn decode_csi(frame: &[u8], params: &[u8], last: u8) -> Option<Decoded> {
     if let Some(sgr) = params.strip_prefix(b"<") {
         return sgr_mouse(sgr, last == b'M');
     }
+    // Focus reports (mode 1004): `CSI I` and `CSI O`, with no parameters.
+    match (params, last) {
+        (b"", b'I') => return Some(Decoded::Event(CtEvent::FocusGained)),
+        (b"", b'O') => return Some(Decoded::Event(CtEvent::FocusLost)),
+        _ => {}
+    }
     let fields = fields(params);
     let first = |i: usize| fields.get(i).and_then(|f| f.first().copied().flatten());
     match last {
@@ -753,6 +759,19 @@ mod tests {
     const NONE: KeyModifiers = KeyModifiers::NONE;
 
     #[test]
+    fn decodes_focus_reports() {
+        assert_eq!(
+            decode(b"\x1b[I\x1b[O"),
+            vec![
+                Decoded::Event(CtEvent::FocusGained),
+                Decoded::Event(CtEvent::FocusLost),
+            ]
+        );
+        // A parameter makes it something else, not a focus report.
+        assert!(!decode(b"\x1b[1I").contains(&Decoded::Event(CtEvent::FocusGained)));
+    }
+
+    #[test]
     fn color_scheme_reports_are_decoded_between_keys() {
         assert_eq!(
             decode(b"a\x1b[?997;1nb\x1b[?997;2n"),
@@ -776,7 +795,9 @@ mod tests {
 
     #[test]
     fn replies_are_not_input() {
-        assert!(decode(b"\x1b[?62;22c\x1b[?7u\x1b]11;rgb:0000/0000/0000\x1b\\\x1b[I").is_empty());
+        // Focus reports (`CSI I` / `CSI O`) are input now: see
+        // `decodes_focus_reports`.
+        assert!(decode(b"\x1b[?62;22c\x1b[?7u\x1b]11;rgb:0000/0000/0000\x1b\\").is_empty());
     }
 
     #[test]

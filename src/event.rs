@@ -6,7 +6,11 @@
 //! model: a small, explicit event enum flowing to focused components.
 
 /// A translated input event.
+///
+/// `#[non_exhaustive]`: terminals keep growing reports, and a new one should
+/// not break every host's `match`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Event {
     /// A key press.
     Key(Key),
@@ -27,6 +31,15 @@ pub enum Event {
         /// New height in cells.
         height: u16,
     },
+    /// The terminal window gained focus.
+    ///
+    /// Only reported while focus reporting (`CSI ? 1004 h`) is on: see
+    /// [`Runner::with_focus_reporting`](crate::Runner::with_focus_reporting).
+    /// A runner with an [`AccessBridge`](crate::access::AccessBridge) turns it
+    /// on by itself.
+    FocusGained,
+    /// The terminal window lost focus. See [`Event::FocusGained`].
+    FocusLost,
 }
 
 /// A key press with its modifier state.

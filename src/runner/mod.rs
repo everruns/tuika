@@ -111,6 +111,7 @@ use crate::mouse::{
     ContentSelection, ContentWindow, SelectionState, paint_selection, selected_text_from_sources,
 };
 use crate::screen::{ScreenMode, Scrollback, close_footer, pin_footer};
+use crate::term::attention::FocusReporting;
 use crate::term::clipboard;
 use crate::term::color_scheme::{self, ColorScheme};
 use crate::term::image::{ImageLayer, ImageSupport, KittyPlacement};
@@ -769,6 +770,7 @@ pub struct Runner {
     screen_reader: crate::access::ScreenReader,
     follow: SchemeFollow,
     clipboard: ClipboardHandle,
+    focus_reporting: bool,
 }
 
 impl Runner {
@@ -807,6 +809,40 @@ impl Runner {
             screen_reader: crate::access::ScreenReader::default(),
             follow: SchemeFollow::new(follow_redraw),
             clipboard: ClipboardHandle::default(),
+            focus_reporting: false,
+        }
+    }
+
+    /// Report terminal focus to the application as
+    /// [`Event::FocusGained`] and [`Event::FocusLost`].
+    ///
+    /// Off by default. When on, a run that owns its terminal session turns on
+    /// the terminal's focus reporting (`CSI ? 1004 h`) and turns it off again
+    /// on every exit path. A terminal that does not support it simply sends
+    /// nothing, so the application must treat focus as unknown until the
+    /// first report. [`with_access_bridge`](Self::with_access_bridge) turns it
+    /// on by itself.
+    pub fn with_focus_reporting(mut self, enabled: bool) -> Self {
+        self.focus_reporting = enabled;
+        self
+    }
+
+    /// Publish every frame to a platform accessibility API through `bridge`.
+    ///
+    /// See [`AccessBridge`](crate::access::AccessBridge) for what the runner
+    /// does on the bridge's behalf. Works alongside screen-reader mode: the
+    /// narrated document is the one published.
+    pub fn with_access_bridge(mut self, bridge: Arc<dyn crate::access::AccessBridge>) -> Self {
+        self.hooks.access = Some(hooks::Bridge(bridge));
+        self
+    }
+
+    /// Focus reporting for a run that entered its own session, when wanted.
+    fn focus_reports(&self) -> io::Result<Option<FocusReporting<io::Stdout>>> {
+        if self.focus_reporting || self.hooks.wants_focus_reports() {
+            FocusReporting::enable(io::stdout()).map(Some)
+        } else {
+            Ok(None)
         }
     }
 
@@ -1180,6 +1216,8 @@ impl Runner {
         } else {
             TerminalSession::enter_with(mode)?
         };
+        // After the session, so it is switched off before the session restores.
+        let _focus = self.focus_reports()?;
         let mut terminal = Terminal::with_options(
             backend,
             TerminalOptions {
@@ -1233,6 +1271,7 @@ impl Runner {
     /// copy — neither means anything as speech.
     fn run_screen_reader<F: FrameSource>(&self, theme: &Theme, frames: &mut F) -> io::Result<()> {
         let _session = TerminalSession::enter_config(screen_reader::session_config())?;
+        let _focus = self.focus_reports()?;
         let mut terminal = Terminal::with_options(
             SinkBackend,
             TerminalOptions {
@@ -1298,6 +1337,7 @@ impl Runner {
         let mut core = RunnerCore::new();
         let mut selection = RunnerSelection::new(reader.is_none() && self.selects_text());
         let mut last_tick = self.clock.now();
+        self.hooks.attach(&self.redraw);
 
         if split {
             // Same order as every later pin: the terminal may already have been
@@ -1410,11 +1450,16 @@ impl Runner {
             }
             // Clipboard requests go out between frames; an answer that needs no
             // reply (offline, busy, timed out) is delivered like an input.
+            // So is an input an access bridge holds for the application.
             let polled = match self.clipboard.pump(&mut io::stdout(), Instant::now()) {
                 Some(event) => Some(event),
-                None => events.poll_event(timeout)?,
+                None => match self.hooks.poll_access() {
+                    Some(event) => Some(event),
+                    None => events.poll_event(timeout)?,
+                },
             };
             if let Some(event) = polled {
+                self.hooks.observe(&event);
                 if self.hooks.intercept(&event) {
                     core.request_redraw();
                     schedule_redraw(&mut redraw_at, self.clock.now());
@@ -1489,9 +1534,11 @@ where
         let area = terminal_frame.area();
         let ctx = graphics.map_or_else(|| RenderCtx::new(theme), |g| g.render_context(theme));
         let started = hooks.begin_frame();
-        let ctx = match reader {
-            Some(reader) => reader.install(ctx),
-            None => ctx,
+        let bridged = hooks.access_frame(reader.is_some());
+        let ctx = match (reader, &bridged) {
+            (Some(reader), _) => reader.install(ctx),
+            (None, Some(frame)) => ctx.with_access(frame),
+            (None, None) => ctx,
         }
         .with_reduced_motion(reader.is_some() || reduced_motion());
         frames.frame(frame, &mut |root| {
@@ -1506,7 +1553,9 @@ where
         });
         paint = started.elapsed();
         if let Some(reader) = reader {
-            reader.capture(terminal_frame.buffer_mut());
+            hooks.publish(&reader.capture(terminal_frame.buffer_mut()));
+        } else if let Some(frame) = &bridged {
+            hooks.publish(&frame.document(terminal_frame.buffer_mut()));
         }
         copied = selection.finish_frame(terminal_frame.buffer_mut(), area, theme, &selection_frame);
         // Last, so the inspector sits over the selection highlight too and its
@@ -2051,6 +2100,98 @@ mod tests {
             spoken,
             "count 0\r\npublished\r\ncount 1\r\npublished\r\ncount 2\r\n"
         );
+    }
+
+    /// Records what a runner hands an access bridge, and holds one input.
+    #[derive(Default)]
+    struct RecordingBridge {
+        attached: std::sync::atomic::AtomicBool,
+        documents: std::sync::Mutex<Vec<String>>,
+        focus: std::sync::Mutex<Vec<bool>>,
+        pending: std::sync::Mutex<Vec<Event>>,
+    }
+
+    impl crate::access::AccessBridge for RecordingBridge {
+        fn attach(&self, _redraw: RedrawHandle) {
+            self.attached
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+
+        fn frame(&self, document: &crate::access::Document) {
+            self.documents.lock().unwrap().push(document.to_string());
+        }
+
+        fn terminal_focus(&self, focused: bool) {
+            self.focus.lock().unwrap().push(focused);
+        }
+
+        fn poll_event(&self) -> Option<Event> {
+            self.pending.lock().unwrap().pop()
+        }
+    }
+
+    #[test]
+    fn an_access_bridge_sees_every_frame_focus_report_and_injects_input() {
+        let bridge = Arc::new(RecordingBridge::default());
+        bridge
+            .pending
+            .lock()
+            .unwrap()
+            .push(key_event(KeyCode::Char('+')));
+        let runner = Runner::new(RunnerConfig::default()).with_access_bridge(bridge.clone());
+        let mut terminal = Terminal::with_options(
+            TestBackend::new(20, 2),
+            TerminalOptions {
+                viewport: Viewport::Fullscreen,
+            },
+        )
+        .unwrap();
+        // (count, focus events the application saw)
+        let mut state = (0u32, Vec::new());
+        runner
+            .run_driven_by(
+                &mut terminal,
+                &Theme::default(),
+                from_fn(
+                    &mut state,
+                    |(count, _), _| {
+                        element(
+                            crate::access::Semantic::new(Text::raw(format!("[{count}]")))
+                                .role(crate::access::Role::Button)
+                                .label(format!("Count {count}")),
+                        )
+                    },
+                    |(count, seen), signal| match signal {
+                        Signal::Event(Event::Key(key)) if key.code == KeyCode::Esc => {
+                            UpdateResult::Exit
+                        }
+                        Signal::Event(Event::Key(_)) => {
+                            *count += 1;
+                            UpdateResult::Dirty
+                        }
+                        Signal::Event(event @ (Event::FocusGained | Event::FocusLost)) => {
+                            seen.push(event);
+                            UpdateResult::Clean
+                        }
+                        _ => UpdateResult::Clean,
+                    },
+                ),
+                scripted_events([
+                    Event::FocusLost,
+                    Event::FocusGained,
+                    key_event(KeyCode::Esc),
+                ]),
+            )
+            .unwrap();
+        assert!(bridge.attached.load(std::sync::atomic::Ordering::Relaxed));
+        // The injected key arrived before any terminal input and was painted.
+        assert_eq!(
+            *bridge.documents.lock().unwrap(),
+            ["Count 0, button", "Count 1, button"]
+        );
+        assert_eq!(*bridge.focus.lock().unwrap(), [false, true]);
+        // The application still gets the focus reports.
+        assert_eq!(state.1, [Event::FocusLost, Event::FocusGained]);
     }
 
     /// Two bordered panels side by side, each with its own text.

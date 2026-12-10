@@ -63,10 +63,12 @@ impl ScreenReaderSink {
         ctx.with_access(&self.frame)
     }
 
-    /// Read the painted frame back and speak what changed.
-    pub(crate) fn capture(&self, buffer: &Buffer) {
+    /// Read the painted frame back, speak what changed, and return the
+    /// document for an access bridge.
+    pub(crate) fn capture(&self, buffer: &Buffer) -> Document {
         let document = self.frame.document(buffer);
         self.write(|narrator, out| narrator.narrate(&document, out));
+        document
     }
 
     /// Speak blocks published to the scrollback, whole and in order.

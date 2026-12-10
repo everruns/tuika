@@ -159,10 +159,39 @@ with `AccessFrame::document`, and hand the document to an `access::Narrator`,
 which writes only what changed. Call `Narrator::announce` for one-off output
 and `Narrator::finish` before exit.
 
+## Platform accessibility bridges
+
+Screen-reader mode speaks through the terminal. A bridge takes the other route:
+it publishes each frame to the operating system's accessibility tree, so a
+screen reader such as Orca reads the app as structured objects (a list, its
+items, which one has focus) the way it reads a native application.
+
+tuika defines the boundary as the `access::AccessBridge` trait. The platform
+code lives in a companion crate, so tuika itself keeps no platform dependencies.
+Attach a bridge with `Runner::with_access_bridge` or
+`AsyncRunner::with_access_bridge`. The runner then:
+
+- paints every frame with an access collector installed and hands the bridge
+  the frame's `Document`. Each line carries its nesting `depth`, so the bridge
+  can rebuild the tree;
+- turns on terminal focus reporting, and tells the bridge when the terminal
+  window gains or loses focus. A terminal app has no window of its own, so
+  without this a screen reader would follow it while the user works elsewhere;
+- delivers the inputs the bridge asks for (a screen reader pressing a button)
+  through the same `update` as a key press.
+
+Give a node a stable identity with `Node::id` or `Semantic::id` when its label
+changes from frame to frame, such as a counter or an edited field. Otherwise a
+bridge derives identity from where the node sits in the tree.
+
+Focus reports are also available on their own:
+`Runner::with_focus_reporting(true)` delivers `Event::FocusGained` and
+`Event::FocusLost` to the application.
+
 ## Limits
 
-- tuika speaks through the terminal. It cannot reach the operating system's
-  accessibility APIs; that bridge belongs to the terminal emulator.
+- Platform bridges reach only the local desktop's accessibility bus. Over SSH
+  or in a container, screen-reader mode is the way in.
 - `Markdown` announces its headings with their level ("Install, heading level
   1"). Lines a host paints itself from a streaming `MarkdownState` are read as
   their text, without heading identity.

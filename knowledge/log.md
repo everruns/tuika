@@ -1,5 +1,13 @@
 # Knowledge Log
 
+## 2026-12-10
+
+- **Platform accessibility bridges**
+  - `access::AccessBridge` lets a companion crate publish each frame to the OS
+    accessibility API. Terminal focus reporting became `Event::FocusGained` /
+    `Event::FocusLost`, because a windowless bridge must follow the
+    terminal's focus. See [Accessibility](specs/accessibility.md).
+
 ## 2026-11-29
 
 - **Markdown headings and dialog buttons for screen readers**

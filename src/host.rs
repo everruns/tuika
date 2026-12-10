@@ -539,7 +539,8 @@ pub fn translate_event(event: CtEvent) -> Option<Event> {
         }
         CtEvent::Paste(text) => Some(Event::Paste(text)),
         CtEvent::Resize(width, height) => Some(Event::Resize { width, height }),
-        _ => None,
+        CtEvent::FocusGained => Some(Event::FocusGained),
+        CtEvent::FocusLost => Some(Event::FocusLost),
     }
 }
 

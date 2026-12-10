@@ -227,6 +227,7 @@ pub struct AsyncRunner {
     screen_reader: crate::access::ScreenReader,
     follow: SchemeFollow,
     clipboard: ClipboardHandle,
+    focus_reporting: bool,
 }
 
 impl AsyncRunner {
@@ -255,6 +256,36 @@ impl AsyncRunner {
             screen_reader: crate::access::ScreenReader::default(),
             follow,
             clipboard: ClipboardHandle::default(),
+            focus_reporting: false,
+        }
+    }
+
+    /// Report terminal focus to the application, exactly as
+    /// [`Runner::with_focus_reporting`](crate::Runner::with_focus_reporting)
+    /// documents.
+    pub fn with_focus_reporting(mut self, enabled: bool) -> Self {
+        self.focus_reporting = enabled;
+        self
+    }
+
+    /// Publish every frame through an accessibility bridge, exactly as
+    /// [`Runner::with_access_bridge`](crate::Runner::with_access_bridge)
+    /// documents.
+    pub fn with_access_bridge(
+        mut self,
+        bridge: std::sync::Arc<dyn crate::access::AccessBridge>,
+    ) -> Self {
+        self.hooks.access = Some(super::hooks::Bridge(bridge));
+        self
+    }
+
+    fn focus_reports(
+        &self,
+    ) -> io::Result<Option<crate::term::attention::FocusReporting<io::Stdout>>> {
+        if self.focus_reporting || self.hooks.wants_focus_reports() {
+            crate::term::attention::FocusReporting::enable(io::stdout()).map(Some)
+        } else {
+            Ok(None)
         }
     }
 
@@ -597,6 +628,7 @@ impl AsyncRunner {
         } else {
             TerminalSession::enter_with(mode)?
         };
+        let _focus = self.focus_reports()?;
         let mut terminal = Terminal::with_options(
             self.stdout_backend(),
             TerminalOptions {
@@ -664,6 +696,7 @@ impl AsyncRunner {
         } else {
             TerminalSession::enter_with(mode)?
         };
+        let _focus = self.focus_reports()?;
         let mut terminal = Terminal::with_options(
             backend,
             TerminalOptions {
@@ -756,6 +789,7 @@ impl AsyncRunner {
         MS: Stream<Item = io::Result<M>> + Unpin,
     {
         let _session = TerminalSession::enter_config(screen_reader::session_config())?;
+        let _focus = self.focus_reports()?;
         let mut terminal = Terminal::with_options(
             SinkBackend,
             TerminalOptions {
@@ -880,6 +914,7 @@ impl AsyncRunner {
         let split = reader.is_none() && !self.config.screen_mode.is_alternate();
         let mut ticker = interval(self.config.tick_rate);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        self.hooks.attach(&self.redraw);
 
         if split {
             // Same order as every later pin: the terminal may already have been
@@ -925,7 +960,9 @@ impl AsyncRunner {
             let answered = self
                 .clipboard
                 .pump(&mut io::stdout(), std::time::Instant::now());
-            let wake = if let Some(event) = answered {
+            // So is an input an access bridge holds for the application; the
+            // bridge wakes the `select!` through the redraw handle.
+            let wake = if let Some(event) = answered.or_else(|| self.hooks.poll_access()) {
                 Wake::Event(event)
             } else {
                 tokio::select! {
@@ -989,6 +1026,7 @@ impl AsyncRunner {
             let (signal, selection_event) = match wake {
                 Wake::Tick => (Signal::Tick, None),
                 Wake::Event(event) => {
+                    self.hooks.observe(&event);
                     if self.hooks.intercept(&event) {
                         core.request_redraw();
                         let now = TokioInstant::now();
@@ -1231,9 +1269,11 @@ where
         let area = terminal_frame.area();
         let ctx = graphics.map_or_else(|| RenderCtx::new(theme), |g| g.render_context(theme));
         let started = hooks.begin_frame();
-        let ctx = match reader {
-            Some(reader) => reader.install(ctx),
-            None => ctx,
+        let bridged = hooks.access_frame(reader.is_some());
+        let ctx = match (reader, &bridged) {
+            (Some(reader), _) => reader.install(ctx),
+            (None, Some(frame)) => ctx.with_access(frame),
+            (None, None) => ctx,
         }
         .with_reduced_motion(reader.is_some() || super::reduced_motion());
         frames.frame(frame, &mut |root| {
@@ -1248,7 +1288,9 @@ where
         });
         paint = started.elapsed();
         if let Some(reader) = reader {
-            reader.capture(terminal_frame.buffer_mut());
+            hooks.publish(&reader.capture(terminal_frame.buffer_mut()));
+        } else if let Some(frame) = &bridged {
+            hooks.publish(&frame.document(terminal_frame.buffer_mut()));
         }
         copied = selection.finish_frame(terminal_frame.buffer_mut(), area, theme, &selection_frame);
         hooks.paint(terminal_frame.buffer_mut(), area, theme);
