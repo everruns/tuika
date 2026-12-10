@@ -170,6 +170,14 @@ pub struct Node {
     pub disabled: bool,
     /// Whether it is working on something.
     pub busy: bool,
+    /// A host-chosen identity that stays the same from frame to frame.
+    ///
+    /// Narration does not need it. A platform bridge does: an accessibility
+    /// API keeps an object per node and follows focus by identity, so a node
+    /// whose label changes (a counter, an edited field) must still be the same
+    /// object. Unset, a bridge derives identity from the node's place in the
+    /// tree, its role, and its position in its set or its label.
+    pub id: Option<u64>,
 }
 
 impl Node {
@@ -188,7 +196,14 @@ impl Node {
             expanded: None,
             disabled: false,
             busy: false,
+            id: None,
         }
+    }
+
+    /// Set a stable identity; see [`Node::id`](Node#structfield.id).
+    pub fn id(mut self, id: u64) -> Self {
+        self.id = Some(id);
+        self
     }
 
     /// Set the cells the node stands for.
@@ -499,17 +514,18 @@ impl AccessFrame {
         }
 
         let mut lines = Vec::new();
-        // (item, label of the container it sits in)
-        let mut stack: Vec<(usize, Option<&str>)> = children[nodes.len()]
+        // (item, label of the container it sits in, containers around it)
+        let mut stack: Vec<(usize, Option<&str>, usize)> = children[nodes.len()]
             .iter()
             .rev()
-            .map(|&index| (index, None))
+            .map(|&index| (index, None, 0))
             .collect();
-        while let Some((index, enclosing)) = stack.pop() {
+        while let Some((index, enclosing, depth)) = stack.pop() {
             match &items[index].content {
                 Content::Text(text) => lines.push(Line {
                     text: text.clone(),
                     node: None,
+                    depth,
                 }),
                 Content::Node(node_index) => {
                     let node = &nodes[*node_index];
@@ -524,6 +540,7 @@ impl AccessFrame {
                         lines.push(Line {
                             text,
                             node: Some(node.clone()),
+                            depth,
                         });
                     }
                     if node.role.is_container() {
@@ -532,7 +549,7 @@ impl AccessFrame {
                             children[*node_index]
                                 .iter()
                                 .rev()
-                                .map(|&child| (child, label)),
+                                .map(|&child| (child, label, depth + 1)),
                         );
                     }
                 }
@@ -752,11 +769,67 @@ pub struct Line {
     pub text: String,
     /// The node the line describes, or `None` for text read from cells.
     pub node: Option<Node>,
+    /// How many container nodes enclose the line: `0` at the top level, `1`
+    /// inside a list, `2` for a list inside a dialog. A platform bridge
+    /// rebuilds the tree from it — a line belongs to the nearest container
+    /// line before it with a smaller depth.
+    pub depth: usize,
 }
 
 /// The environment variable that turns screen-reader output on for any tuika
 /// app whose runner is left at [`ScreenReader::Auto`].
 pub const SCREEN_READER_ENV: &str = "TUIKA_SCREEN_READER";
+
+/// A bridge from a runner's frames to a platform accessibility API.
+///
+/// Screen-reader mode speaks through the terminal. A bridge takes the other
+/// road: it publishes each frame's [`Document`] to the operating system's
+/// accessibility tree (AT-SPI on Linux), where a screen reader such as Orca
+/// reads it as structured objects with roles, states, and focus — the way it
+/// reads a native application. tuika defines the boundary; the platform code,
+/// and its dependencies, live in a companion crate such as `tuika-accesskit`.
+///
+/// Attach one with [`Runner::with_access_bridge`](crate::Runner::with_access_bridge)
+/// or [`AsyncRunner::with_access_bridge`](crate::AsyncRunner::with_access_bridge).
+/// The runner then:
+///
+/// - paints every frame with an [`AccessFrame`] installed and hands the
+///   resulting [`Document`] to [`frame`](Self::frame);
+/// - turns on terminal focus reporting and passes each report to
+///   [`terminal_focus`](Self::terminal_focus) before the application sees the
+///   [`Event::FocusGained`](crate::Event::FocusGained) or
+///   [`Event::FocusLost`](crate::Event::FocusLost). A process with no window
+///   of its own must say when its terminal has focus, or a screen reader would
+///   follow it while the user works elsewhere;
+/// - between frames, delivers what [`poll_event`](Self::poll_event) returns as
+///   if it were terminal input, so a screen reader's "press" or "focus"
+///   reaches the application through the same `update` as a key.
+///
+/// The methods take `&self` and the trait is `Send + Sync`: a platform adapter
+/// answers the screen reader on its own thread, so the bridge keeps its state
+/// behind a lock.
+pub trait AccessBridge: Send + Sync {
+    /// Called once as a run starts. `redraw` wakes the loop; call it when an
+    /// event is waiting for [`poll_event`](Self::poll_event), or it is picked
+    /// up at the next tick.
+    fn attach(&self, redraw: crate::live::RedrawHandle) {
+        let _ = redraw;
+    }
+
+    /// A frame was painted; `document` is what it means.
+    fn frame(&self, document: &Document);
+
+    /// The terminal window gained (`true`) or lost (`false`) focus.
+    fn terminal_focus(&self, focused: bool) {
+        let _ = focused;
+    }
+
+    /// The next input the platform asked for, if any. Drained before the
+    /// runner waits on the terminal.
+    fn poll_event(&self) -> Option<crate::Event> {
+        None
+    }
+}
 
 /// The environment variable that asks every tuika app for less motion.
 pub const REDUCED_MOTION_ENV: &str = "TUIKA_REDUCED_MOTION";
@@ -1051,6 +1124,15 @@ impl<V: View> Semantic<V> {
         self
     }
 
+    /// Set a stable identity for a platform bridge; see
+    /// [`Node::id`](Node#structfield.id).
+    pub fn id(mut self, id: u64) -> Self {
+        if let Some(node) = self.node.as_mut() {
+            node.id = Some(id);
+        }
+        self
+    }
+
     /// Replace the whole node; its area is ignored and filled in at paint.
     pub fn node(mut self, node: Node) -> Self {
         if !self.hidden {
@@ -1109,6 +1191,61 @@ mod tests {
 
     fn read(view: &dyn View, width: u16, height: u16) -> String {
         testing::screen_reader(view, width, height, &Theme::default())
+    }
+
+    #[test]
+    fn lines_carry_their_nesting_depth_and_node_ids() {
+        // A dialog holding a list of two items, plus a status line outside it.
+        let view = view_fn(
+            |_, _| Size::new(20, 4),
+            |area, surface, ctx| {
+                surface.set_string(area.x, area.y + 3, "ready", crate::style::Style::default());
+                ctx.record_access(|| Node::new(Role::Dialog, "Pick").area(Rect::new(0, 0, 20, 3)));
+                ctx.record_access(|| Node::new(Role::List, "Models").area(Rect::new(0, 1, 20, 2)));
+                for (row, label) in ["Haiku", "Opus"].into_iter().enumerate() {
+                    ctx.record_access(|| {
+                        Node::new(Role::ListItem, label)
+                            .area(Rect::new(0, 1 + row as u16, 20, 1))
+                            .id(row as u64 + 7)
+                    });
+                }
+            },
+        );
+        let document = super::read(&view, 20, 4, &Theme::default());
+        let shape: Vec<(&str, usize, Option<u64>)> = document
+            .lines()
+            .iter()
+            .map(|line| {
+                (
+                    line.text.as_str(),
+                    line.depth,
+                    line.node.as_ref().and_then(|n| n.id),
+                )
+            })
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                ("Pick, dialog", 0, None),
+                ("Models, list", 1, None),
+                ("Haiku", 2, Some(7)),
+                ("Opus", 2, Some(8)),
+                ("ready", 0, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn semantic_sets_a_stable_id() {
+        let view = Semantic::new(Text::raw("[x]"))
+            .role(Role::Button)
+            .label("Send")
+            .id(42);
+        let document = super::read(&view, 5, 1, &Theme::default());
+        assert_eq!(
+            document.lines()[0].node.as_ref().and_then(|n| n.id),
+            Some(42)
+        );
     }
 
     #[test]

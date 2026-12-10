@@ -13,6 +13,24 @@ described in the release process begins with the entry below.
 
 ## [Unreleased]
 
+### Added
+
+- `access::AccessBridge` and `Runner::with_access_bridge` /
+  `AsyncRunner::with_access_bridge`: publish every frame's accessibility
+  document to a platform API from a companion crate, with terminal focus
+  reports and injected input routed through the runner.
+- `Event::FocusGained` and `Event::FocusLost`, from terminal focus reporting
+  (`CSI ? 1004`), opted into with `Runner::with_focus_reporting` /
+  `AsyncRunner::with_focus_reporting` or enabled by an attached bridge.
+- `access::Node::id` and `access::Semantic::id` for an identity that survives
+  label changes, and `access::Line::depth` for the container nesting of each
+  line of a `Document`.
+
+### Changed
+
+- **Breaking:** `Event` has two new variants and is now `#[non_exhaustive]`;
+  a `match` on it needs a wildcard arm.
+
 ## [0.15.0] - 2026-12-07
 
 Released alongside `tuika-codeformatters` 0.10.0, `tuika-mermaid` 0.7.0,

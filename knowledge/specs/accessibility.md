@@ -50,6 +50,10 @@ can say what a frame *means* without each host writing a second UI.
   a resting frame; runners set it from `TUIKA_REDUCED_MOTION` or an active
   screen reader. It is a paint-time flag rather than a frame-counter rewrite,
   because hosts own their frame counters and easing.
+- **Platform bridges.** `Runner::with_access_bridge` hands each frame's
+  document to an `access::AccessBridge`, reports terminal focus to it, and
+  delivers the inputs it injects. The bridge publishes to the OS
+  accessibility API from a companion crate.
 - **Testing.** `testing::screen_reader` returns a frame's spoken text, so hosts
   assert it the way they assert cells; `demo -- <scene> --screen-reader` prints
   it for a gallery scene.
@@ -60,8 +64,26 @@ can say what a frame *means* without each host writing a second UI.
   control characters before they reach a `Document`.
 - No new required `View` method. Semantics are opt-in recording, so third-party
   views keep compiling and are read through the cell fallback.
-- OS accessibility APIs (AT-SPI, UIA, NSAccessibility) are out of scope: a
-  terminal application cannot reach them; the emulator owns that bridge.
+- OS accessibility APIs (AT-SPI, UIA, NSAccessibility) stay out of core. A
+  terminal process *can* reach the desktop's AT-SPI bus on Linux, and Orca
+  will speak a tree it publishes (verified 2026-12 in xterm and a VTE
+  terminal), but the adapters are heavy (D-Bus, async runtimes), so core
+  defines `access::AccessBridge` and a companion crate implements it.
+- A bridge must follow the terminal's real focus. A windowless process that
+  claims focus for its whole run pulls the screen reader back into the app
+  while the user works in another window. The runner therefore turns on focus
+  reporting (`CSI ? 1004`) whenever a bridge is attached and reports each
+  change to the bridge before the application sees `Event::FocusGained` or
+  `Event::FocusLost`.
+- A bridge needs the frame's structure and stable identity, not just its
+  text: `Line::depth` carries the container nesting the document already
+  computes, and `Node::id` lets a host pin identity where the label changes.
+  Unset, identity is derived from tree position, role, and set position.
+- Bridge input (a screen reader pressing a button) is injected between frames
+  as ordinary `Event`s, so applications need no new handling path. A bridge
+  wakes the loop through the `RedrawHandle` it is given at attach.
+- `Event` became `#[non_exhaustive]` with the focus variants, so later
+  terminal reports do not break host `match`es again.
 - The `access` module stays behind its own path, like `probe`: hosts name it
   when they opt in, not on every frame.
 - The switch is a runner builder method, not a `RunnerConfig` field: hosts

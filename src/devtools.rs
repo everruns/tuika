@@ -465,6 +465,8 @@ fn describe(event: &Event) -> (String, String) {
             };
             ("clipboard".to_owned(), summary)
         }
+        Event::FocusGained => ("focus".to_owned(), "focus gained".to_owned()),
+        Event::FocusLost => ("focus".to_owned(), "focus lost".to_owned()),
     }
 }
 
@@ -501,7 +503,11 @@ fn coalesces(event: &Event) -> bool {
                 | MouseKind::ScrollRight
         ),
         Event::Resize { .. } => true,
-        Event::Key(_) | Event::Paste(_) | Event::Clipboard(_) => false,
+        Event::Key(_)
+        | Event::Paste(_)
+        | Event::Clipboard(_)
+        | Event::FocusGained
+        | Event::FocusLost => false,
     }
 }
 
