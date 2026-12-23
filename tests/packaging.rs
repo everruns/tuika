@@ -157,6 +157,20 @@ fn in_repo_application_recordings_are_excluded_from_the_package() {
 }
 
 #[test]
+fn blood_example_is_excluded_from_the_package() {
+    let files = packaged_files("tuika");
+    let leaked: Vec<&String> = files
+        .iter()
+        .filter(|f| f.starts_with("examples/blood/"))
+        .collect();
+
+    assert!(
+        leaked.is_empty(),
+        "the Blood example only builds in the repository: {leaked:?}"
+    );
+}
+
+#[test]
 fn benchmark_results_are_excluded_from_every_package() {
     for package in [
         "tuika",

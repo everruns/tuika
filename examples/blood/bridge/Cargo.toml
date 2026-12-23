@@ -1,0 +1,19 @@
+# The C ABI the `examples/blood` program links against: Blood owns the loop and
+# the work, tuika owns the terminal. A workspace member only so CI keeps it
+# compiling against the in-tree API; it is never published.
+[package]
+name = "tuika-blood-bridge"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "tuika_blood"
+# `staticlib` is what Blood links; `rlib` lets `cargo test` run the scene tests.
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+tuika = { path = "../../.." }
+crossterm = "0.29"

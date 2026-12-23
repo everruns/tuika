@@ -15,6 +15,8 @@ described in the release process begins with the entry below.
 
 ### Added
 
+- `examples/blood`: a [Blood](https://github.com/anomalyco/blood) program
+  driving tuika through a small C ABI, themed in Blood's colors.
 - `access::AccessBridge` and `Runner::with_access_bridge` /
   `AsyncRunner::with_access_bridge`: publish every frame's accessibility
   document to a platform API from a companion crate, with terminal focus

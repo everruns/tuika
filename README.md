@@ -585,6 +585,7 @@ palette, for example `cargo run --example gallery -- --theme gruvbox-dark`.
 | [`split_footer`](examples/split_footer.rs) | `cargo run --example split_footer` | a pinned footer over live terminal scrollback, published through `Scrollback` |
 | [`codex`](examples/codex)        | `cargo run --example codex`      | a scripted Codex CLI interface replica: streaming transcript, composer, `@`/`/` pickers, approval prompt |
 | [`codex --split-footer`](examples/codex) | `cargo run --example codex -- --split-footer` | the same agent UI with its transcript published into the terminal's own scrollback |
+| [`blood`](examples/blood) | see [its README](examples/blood/README.md) | a [Blood](https://github.com/anomalyco/blood) program driving tuika over a C ABI, in Blood's colors |
 
 Every example above except [`codex`](examples/codex) quits on `q`/`esc`. Those
 keys are composer text in the Codex replica, so it quits with `⌃C`.
