@@ -15,9 +15,9 @@
 
 use std::io::{self, Stdout};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use crossterm::event::{self, Event as CtEvent, KeyCode as CtKeyCode, KeyEventKind};
+use crossterm::event::{self, Event as CtEvent, KeyCode as CtKeyCode, KeyEventKind, KeyModifiers};
 use tuika::prelude::*;
 use tuika::term::backend::CrosstermBackend;
 use tuika::term::terminal::{Terminal, TerminalOptions, Viewport};
@@ -215,8 +215,11 @@ struct Ui {
     _session: TerminalSession,
     theme: Theme,
     model: Model,
-    frame: u64,
+    opened: Instant,
 }
+
+/// How long each spinner glyph shows.
+const SPINNER_STEP_MS: u128 = 80;
 
 static UI: Mutex<Option<Ui>> = Mutex::new(None);
 
@@ -272,7 +275,7 @@ pub unsafe extern "C" fn tuika_open(palette: *const Palette) -> i32 {
             _session: session,
             theme,
             model: Model::default(),
-            frame: 0,
+            opened: Instant::now(),
         })
     };
     match open() {
@@ -391,48 +394,70 @@ pub unsafe extern "C" fn tuika_status(ptr: *const u8, len: usize) -> i32 {
 pub extern "C" fn tuika_present() -> i32 {
     with_ui(|ui| {
         ui.terminal.autoresize()?;
-        let root = scene(&ui.model, ui.frame, &ui.theme);
+        // Animation follows the clock, not the present count, so the spinner
+        // turns at the same speed however often the caller repaints.
+        let frame = (ui.opened.elapsed().as_millis() / SPINNER_STEP_MS) as u64;
+        let root = scene(&ui.model, frame, &ui.theme);
         let theme = ui.theme;
         ui.terminal.draw(|f| {
             let area = f.area();
             paint(f.buffer_mut(), area, &theme, root.as_ref(), &[]);
         })?;
-        ui.frame = ui.frame.wrapping_add(1);
         Ok(())
     })
 }
 
+/// What [`tuika_poll_key`] returns when nothing arrived before the timeout.
+pub const KEY_NONE: u32 = 0;
 /// Key code [`tuika_poll_key`] returns for Escape.
 pub const KEY_ESC: u32 = 27;
+/// Returned when the terminal changed size, so the caller repaints. It sits
+/// past the last Unicode scalar, so it never collides with a character.
+pub const KEY_RESIZE: u32 = 0x11_0001;
 
-/// Wait up to `timeout_ms` for a key press. Returns its character as a Unicode
-/// scalar, [`KEY_ESC`] for Escape, and 0 when none arrived. Ctrl-C reads as
-/// `q`, because raw mode turns it into an ordinary key.
+/// Map one terminal event to a key code, or `None` for events the caller
+/// does not care about (releases, mouse, focus, paste).
+fn key_code(event: CtEvent) -> Option<u32> {
+    match event {
+        CtEvent::Resize(..) => Some(KEY_RESIZE),
+        CtEvent::Key(key) if key.kind != KeyEventKind::Release => match key.code {
+            CtKeyCode::Esc => Some(KEY_ESC),
+            // Raw mode turns Ctrl-C into an ordinary key, so read it as quit.
+            CtKeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                Some('q' as u32)
+            }
+            CtKeyCode::Char(c) => Some(c as u32),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Wait up to `timeout_ms` for a key press or a resize. Returns the key's
+/// character as a Unicode scalar, [`KEY_ESC`], [`KEY_RESIZE`], or
+/// [`KEY_NONE`] once the timeout passes. Events nobody asked for are skipped
+/// without ending the wait early, so `KEY_NONE` always means the queue is
+/// empty: a caller drains pending keys with a timeout of 0.
 #[unsafe(no_mangle)]
 pub extern "C" fn tuika_poll_key(timeout_ms: u32) -> u32 {
-    let wait = Duration::from_millis(u64::from(timeout_ms));
-    match event::poll(wait) {
-        Ok(true) => match event::read() {
-            Ok(CtEvent::Key(key)) if key.kind != KeyEventKind::Release => match key.code {
-                CtKeyCode::Esc => KEY_ESC,
-                CtKeyCode::Char('c')
-                    if key
-                        .modifiers
-                        .contains(crossterm::event::KeyModifiers::CONTROL) =>
-                {
-                    'q' as u32
+    let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
+    loop {
+        let wait = deadline.saturating_duration_since(Instant::now());
+        match event::poll(wait) {
+            Ok(true) => {
+                if let Some(code) = event::read().ok().and_then(key_code) {
+                    return code;
                 }
-                CtKeyCode::Char(c) => c as u32,
-                _ => 0,
-            },
-            _ => 0,
-        },
-        _ => 0,
+            }
+            _ => return KEY_NONE,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use crossterm::event::KeyEvent;
+
     use super::*;
 
     const BLOOD: Palette = Palette {
@@ -514,6 +539,26 @@ mod tests {
             let root = scene(&model(), 0, &theme);
             let _ = tuika::testing::render(root.as_ref(), w, h, &theme);
         }
+    }
+
+    #[test]
+    fn events_map_to_key_codes() {
+        let press = |code, modifiers| CtEvent::Key(KeyEvent::new(code, modifiers));
+        assert_eq!(
+            key_code(press(CtKeyCode::Char('r'), KeyModifiers::NONE)),
+            Some('r' as u32)
+        );
+        assert_eq!(
+            key_code(press(CtKeyCode::Char('c'), KeyModifiers::CONTROL)),
+            Some('q' as u32)
+        );
+        assert_eq!(
+            key_code(press(CtKeyCode::Esc, KeyModifiers::NONE)),
+            Some(KEY_ESC)
+        );
+        assert_eq!(key_code(CtEvent::Resize(80, 24)), Some(KEY_RESIZE));
+        assert_eq!(key_code(CtEvent::FocusGained), None);
+        assert!(char::from_u32(KEY_RESIZE).is_none());
     }
 
     #[test]
