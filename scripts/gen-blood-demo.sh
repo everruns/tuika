@@ -56,7 +56,7 @@ Set Theme { "background": "#0a0a0a", "foreground": "#f2f2f2" }
 Set Framerate 24
 
 Hide
-Type "cd ${stage} && clear && TERM=xterm-256color ./blood-demo"
+Type "cd ${stage} && clear && TERM=xterm-256color ./blood-demo --slow"
 Enter
 Sleep 300ms
 Show
