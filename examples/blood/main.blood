@@ -1,0 +1,267 @@
+/// A Blood program with a tuika front end. Blood owns the loop and the work: it
+/// runs four number-crunching jobs a slice at a time and describes every frame.
+/// tuika, reached through the C ABI in `bridge/`, owns the terminal and draws it
+/// in Blood's own colors.
+namespace demo
+
+/// tuika's side, from `bridge/src/lib.rs`. A `[u8]` passes a pointer and a
+/// length, and a `Palette` passes as `const Palette *`.
+extern service Tuika {
+    fn open(p: Palette) -> i32 = "tuika_open"
+    fn close() = "tuika_close"
+    fn clear() -> i32 = "tuika_clear"
+    fn tagline(text: [u8]) -> i32 = "tuika_tagline"
+    fn add_job(label: [u8], detail: [u8], status: u32, done: u64, total: u64) -> i32 = "tuika_job"
+    fn add_result(name: [u8], value: [u8], time: [u8]) -> i32 = "tuika_result"
+    fn status(text: [u8]) -> i32 = "tuika_status"
+    fn present() -> i32 = "tuika_present"
+    fn poll_key(timeout_ms: u32) -> u32 = "tuika_poll_key"
+}
+
+/// One `0xRRGGBB` per slot, laid out like the bridge's `#[repr(C)] Palette`.
+@repr(C) @derive(Copy)
+struct Palette {
+    ground: u32
+    surface: u32
+    ink: u32
+    ink_2: u32
+    ink_3: u32
+    red: u32
+    kick: u32
+    pink: u32
+    rule: u32
+    clot: u32
+}
+
+/// Blood's colors, as blood-lang.org paints them: near-black ground, white ink,
+/// the logo's red, and dried blood for tracks and selection.
+fn blood_palette() -> Palette {
+    Palette {
+        ground: 0x0a0a0a
+        surface: 0x161616
+        ink: 0xf2f2f2
+        ink_2: 0xa2a2a2
+        ink_3: 0x686868
+        red: 0xdc1f3a
+        kick: 0xf4475f
+        pink: 0xf1d5e3
+        rule: 0x262626
+        clot: 0x4b1a26
+    }
+}
+
+@derive(Copy)
+enum Kind { Primes, Collatz, Pi, Happy }
+
+/// A job runs in `SLICES` equal slices, one per frame, so the screen stays live.
+struct Job {
+    kind: Kind
+    label: str
+    short: str
+    limit: u64
+    done: u64
+    count: u64
+    best: u64
+    best_at: u64
+    sum: f64
+    ns: u64
+}
+
+const SLICES: u64 = 48
+
+fn job(kind: Kind, label: str, short: str, limit: u64) -> Job {
+    Job { kind, label: label.clone(), short: short.clone(), limit, done: 0, count: 0, best: 0, best_at: 0, sum: 0.0, ns: 0 }
+}
+
+fn jobs() -> Vec<Job> {
+    let all: Vec<Job> = []
+    all.push(job(Kind.Primes, "count primes below 2,000,000", "primes", 2000000))
+    all.push(job(Kind.Collatz, "longest Collatz chain under 1,000,000", "Collatz", 1000000))
+    all.push(job(Kind.Pi, "π from 40,000,000 Leibniz terms", "π", 40000000))
+    all.push(job(Kind.Happy, "happy numbers below 1,000,000", "happy", 1000000))
+    all
+}
+
+pub fn is_prime(n: u64) -> bool {
+    if n < 2 { return false }
+    if n < 4 { return true }
+    if n % 2 == 0 { return false }
+    loop (d: u64 = 3) {
+        if d * d > n { break true }
+        if n % d == 0 { break false }
+        continue(d + 2)
+    }
+}
+
+pub fn collatz_len(n: u64) -> u64 {
+    loop (x: u64 = n, steps: u64 = 1) {
+        if x <= 1 { break steps }
+        if x % 2 == 0 { continue(x / 2, steps + 1) } else { continue(3 * x + 1, steps + 1) }
+    }
+}
+
+/// Partial Leibniz sum over terms `from..to`; four times the whole sum is π.
+pub fn leibniz(from: u64, to: u64) -> f64 {
+    let sum = 0.0
+    for k in from..to {
+        let term = 1.0 / (2 * k + 1).to_f64()
+        if k % 2 == 0 { sum += term } else { sum -= term }
+    }
+    sum
+}
+
+fn digit_squares(n: u64) -> u64 {
+    loop (x: u64 = n, acc: u64 = 0) {
+        if x == 0 { break acc }
+        let d = x % 10
+        continue(x / 10, acc + d * d)
+    }
+}
+
+/// Every unhappy number falls into the cycle through 4.
+pub fn is_happy(n: u64) -> bool {
+    loop (x: u64 = n) {
+        if x == 1 { break true }
+        if x == 4 || x == 0 { break false }
+        continue(digit_squares(x))
+    }
+}
+
+/// Run the next slice of `j`.
+fn step(mut j: Job) needs { std.sys.Clock } {
+    let from = j.done * j.limit / SLICES
+    let to = (j.done + 1) * j.limit / SLICES
+    let started = std.sys.Clock.now()
+    match j.kind {
+        .Primes => {
+            for n in from..to { if is_prime(n) { j.count += 1 } }
+        }
+        .Collatz => {
+            for n in from..to {
+                let len = collatz_len(n)
+                if len > j.best {
+                    j.best = len
+                    j.best_at = n
+                }
+            }
+        }
+        .Pi => { j.sum += leibniz(from, to) }
+        .Happy => {
+            for n in from..to { if is_happy(n) { j.count += 1 } }
+        }
+    }
+    j.ns += std.sys.Clock.now() - started
+    j.done += 1
+}
+
+/// `1234567` -> `"1,234,567"`.
+pub fn grouped(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+/// Keep at most `places` digits after the point of a formatted float.
+pub fn decimals(text: str, places: u64) -> str {
+    let point = text.find(".") ?? text.len()
+    let end = std.num.min(text.len(), point + 1 + places)
+    text[0..end].clone()
+}
+
+fn millis(ns: u64) -> str { "${grouped(ns / 1000000)} ms" }
+
+fn answer(j: Job) -> str {
+    match j.kind {
+        .Primes => grouped(j.count),
+        .Collatz => "${j.best} steps at ${grouped(j.best_at)}",
+        .Pi => decimals("${4.0 * j.sum}", 10),
+        .Happy => grouped(j.count),
+    }
+}
+
+fn bytes(s: str) -> Vec<u8> { std.bytes.of_str(s) }
+
+/// Describe one frame and paint it.
+fn draw(all: Vec<Job>, current: u64, paused: bool) needs { Tuika } {
+    Tuika.clear()
+    Tuika.tagline(bytes("a stupidly fast language for building anything"))
+    let total_ns: u64 = 0
+    for i in 0..all.len() {
+        let j = all[i]
+        total_ns += j.ns
+        let status: u32 = if j.done == SLICES { 2 } else if i == current { 1 } else { 0 }
+        // The bar already says how far a job is; the results table says the rest.
+        Tuika.add_job(bytes(j.label), bytes(""), status, j.done, SLICES)
+        if j.done == SLICES {
+            Tuika.add_result(bytes(j.short), bytes(answer(j)), bytes(millis(j.ns)))
+        }
+    }
+    let line = if current >= all.len() {
+        "all ${all.len()} jobs done in ${millis(total_ns)} of Blood compute"
+    } else if paused {
+        "paused on job ${current + 1} of ${all.len()}"
+    } else {
+        "job ${current + 1} of ${all.len()}  ·  ${millis(total_ns)} so far"
+    }
+    Tuika.status(bytes(line))
+    let _ = Tuika.present()
+}
+
+const KEY_ESC: u32 = 27
+
+/// Returns the exit status.
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Clock } {
+    provide { Tuika } {
+        if Tuika.open(blood_palette()) != 0 {
+            std.sys.Stdio.eprintln("demo: cannot open the terminal")
+            return 1
+        }
+        let all = jobs()
+        let current: u64 = 0
+        let paused = false
+        loop {
+            if !paused && current < all.len() {
+                step(mut all[current])
+                if all[current].done == SLICES { current += 1 }
+            }
+            draw(all, current, paused)
+            let key = Tuika.poll_key(30)
+            if key == 'q' || key == KEY_ESC { break }
+            if key == ' ' { paused = !paused }
+            if key == 'r' {
+                all = jobs()
+                current = 0
+                paused = false
+            }
+        }
+        Tuika.close()
+        0
+    }
+}
+
+test "the jobs compute what they claim" {
+    let primes: u64 = 0
+    for n in 0..100 { if is_prime(n) { primes += 1 } }
+    assert primes == 25
+    assert collatz_len(27) == 112
+    assert is_happy(7) && is_happy(100) && !is_happy(4) && !is_happy(20)
+    let pi = 4.0 * leibniz(0, 1000000)
+    assert pi > 3.14159 && pi < 3.14160
+}
+
+test "numbers are grouped by thousands" {
+    assert grouped(0) == "0"
+    assert grouped(999) == "999"
+    assert grouped(1000) == "1,000"
+    assert grouped(2000000) == "2,000,000"
+}
+
+test "floats are cut to a few decimals" {
+    assert decimals("3.14159265", 4) == "3.1415"
+    assert decimals("3.1", 4) == "3.1"
+    assert decimals("42", 4) == "42"
+}

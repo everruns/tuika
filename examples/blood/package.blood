@@ -1,0 +1,13 @@
+Package {
+    name: "demo"
+    entry: "demo.main"
+    ffi: Ffi {
+        symbols: ["tuika_*"]
+        // The bridge is a Rust staticlib, so the program also links what the
+        // Rust standard library needs on Linux. `lib_dirs` must stay inside the
+        // package, so the README points `LIBRARY_PATH` at Cargo's output instead.
+        common: Link {
+            libs: ["tuika_blood", "pthread", "dl", "m", "gcc_s"]
+        }
+    }
+}

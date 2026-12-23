@@ -10,6 +10,9 @@ members = [
     "crates/tuika-codeformatters",
     "crates/tuika-html",
     "crates/tuika-mermaid",
+    # Not a companion crate: the C ABI the Blood example links. A member so CI
+    # keeps it building against the in-tree API; `publish = false`.
+    "examples/blood/bridge",
 ]
 
 # Identity and toolchain floor are properties of the repository, not of any one
@@ -69,6 +72,9 @@ exclude = [
     "examples/program_resume.png",
     "examples/color_scheme.gif",
     "examples/workbench_demo/*.gif",
+    # The Blood example builds with the Blood compiler against the in-tree
+    # bridge, so no part of it works from the published crate.
+    "/examples/blood",
     "/benches/*.json",
     "/.agents",
     "/.claude",

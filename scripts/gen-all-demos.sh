@@ -41,6 +41,12 @@ scripts/gen-program-status-demo.sh
 scripts/gen-program-resume-demo.sh
 scripts/gen-color-scheme-demo.sh
 scripts/gen-workbench-demo.sh
+# The Blood example needs the Blood compiler, which most hosts lack.
+if command -v blood >/dev/null 2>&1; then
+  scripts/gen-blood-demo.sh
+else
+  echo "warning: blood not on PATH; skipping examples/blood/blood.gif" >&2
+fi
 scripts/gen-mermaid-demo.sh
 scripts/gen-html-demo.sh
 scripts/gen-devtools-demo.sh

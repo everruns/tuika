@@ -2791,6 +2791,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tuika-blood-bridge"
+version = "0.0.0"
+dependencies = [
+ "crossterm",
+ "tuika",
+]
+
+[[package]]
 name = "tuika-charts"
 version = "0.5.0"
 dependencies = [
