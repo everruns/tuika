@@ -217,8 +217,8 @@ Use **two** probes for the root crate, because they answer different questions:
 - a *realistic* one (`examples/codex/` copied in) — where a full application's
   cost actually sits
 
-Then **one probe per companion crate** — `tuika-charts`, `tuika-codeformatters`,
-`tuika-html`, `tuika-mermaid` — each calling that crate's entry point once.
+Then **one probe per companion crate** — `tuika-accesskit`, `tuika-charts`,
+`tuika-codeformatters`, `tuika-html`, `tuika-mermaid` — each calling that crate's entry point once.
 This is not optional and not an afterthought: the companions carry the heavy
 dependencies by design, so they are where the megabytes are. Measuring only the
 root crate misses the question almost entirely. Current expected order of
@@ -230,6 +230,7 @@ magnitude, for a host using each:
 | `tuika-charts` | ~730 KiB |
 | `tuika-html` | ~1.7 MiB |
 | `tuika-mermaid` | ~5.5 MiB |
+| `tuika-accesskit` | ~6.6 MiB |
 | `tuika-codeformatters` (default) | ~24 MiB |
 | `tuika-codeformatters` (`rust`, `python`) | ~4.8 MiB |
 

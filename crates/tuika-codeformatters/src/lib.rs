@@ -357,6 +357,9 @@ mod tests {
     use super::*;
     use tuika::highlight::Highlighter as _;
 
+    // Only the grammar-gated tests read a rendered line back; the empty
+    // configuration must still lint clean.
+    #[cfg(any(feature = "rust", feature = "python"))]
     fn plain(spans: &[Span<'static>]) -> String {
         spans.iter().map(|s| s.content.as_ref()).collect()
     }
@@ -430,6 +433,50 @@ mod tests {
         let hl = TreeSitterHighlighter::new();
         assert_eq!(canonical_language("zig"), None);
         assert!(hl.highlight("zig", &["const x = 1;"], &theme).is_none());
+    }
+
+    /// A grammar bump can ship a highlights query its own parser rejects, and
+    /// `build_configuration` swallows that error into a plain-text fallback.
+    /// Pin every compiled-in grammar to a config that actually builds, so the
+    /// regression fails here instead of silently un-highlighting a language.
+    #[test]
+    fn every_compiled_in_grammar_builds_its_config() {
+        let keys: &[&str] = &[
+            #[cfg(feature = "rust")]
+            "rust",
+            #[cfg(feature = "python")]
+            "python",
+            #[cfg(feature = "typescript")]
+            "typescript",
+            #[cfg(feature = "typescript")]
+            "tsx",
+            #[cfg(feature = "go")]
+            "go",
+            #[cfg(feature = "java")]
+            "java",
+            #[cfg(feature = "ruby")]
+            "ruby",
+            #[cfg(feature = "css")]
+            "css",
+            #[cfg(feature = "html")]
+            "html",
+            #[cfg(feature = "csharp")]
+            "csharp",
+            #[cfg(feature = "php")]
+            "php",
+            #[cfg(feature = "zig")]
+            "zig",
+            #[cfg(feature = "scala")]
+            "scala",
+            #[cfg(feature = "sql")]
+            "sql",
+        ];
+        for key in keys {
+            assert!(
+                build_configuration(key).is_some(),
+                "{key}: highlights query does not compile against its grammar"
+            );
+        }
     }
 
     #[test]

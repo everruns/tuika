@@ -164,6 +164,7 @@ for a host that uses each one:
 | `tuika-charts` | 730 KiB | nothing heavy; it depends only on tuika |
 | `tuika-html` | 1.7 MiB | html5ever's tree builder |
 | `tuika-mermaid` | 5.5 MiB | mmdflux's layout engine (`.text`, not data) |
+| `tuika-accesskit` | 6.6 MiB | zbus and zvariant, AccessKit's D-Bus transport to AT-SPI |
 | `tuika-codeformatters` | 24.0 MiB | fourteen tree-sitter parse tables |
 
 The first four are the cost of the thing the crate exists to do, and the
