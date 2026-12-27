@@ -158,8 +158,15 @@ jobs:
       - name: Format check
         run: cargo fmt --all -- --check
 
+      # `--workspace` is load-bearing: Cargo defaults to the root package, so
+      # without it no companion crate is ever linted.
       - name: Clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      # Every grammar is a default-on feature; the configuration with none of
+      # them is the one that rots, because nothing else builds it.
+      - name: Clippy (tuika-codeformatters, no grammars)
+        run: cargo clippy -p tuika-codeformatters --all-targets --no-default-features -- -D warnings
 
   docs:
     name: Rustdoc
