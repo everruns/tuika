@@ -394,7 +394,7 @@ jobs:
 
       - name: Install iai-callgrind-runner
         # Must match the iai-callgrind library version in Cargo.toml.
-        run: cargo install iai-callgrind-runner --version 0.16.1 --locked
+        run: cargo install iai-callgrind-runner --version 0.16.2 --locked
 
       - name: Run instruction-count benchmarks
         run: |

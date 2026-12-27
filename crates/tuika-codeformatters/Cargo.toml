@@ -105,7 +105,7 @@ criterion = { version = "0.8", default-features = false, features = [
     "cargo_bench_support",
 ] }
 # See the root Cargo.toml — instruction-count harness for the CI regression gate.
-iai-callgrind = "0.16.1"
+iai-callgrind = "0.16.2"
 
 [[bench]]
 name = "highlight"

@@ -2,14 +2,14 @@
   "_comment": "iai-callgrind instruction-count baseline. Deterministic and machine-independent for a fixed toolchain + libc. Regenerate with `python3 benches/check_iai.py --update` and commit alongside the code change that shifted the counts.",
   "tolerance_pct": 2.0,
   "benchmarks": {
-    "frame_full.large": 95475650,
-    "frame_windowed.large": 839035,
-    "one_shot.large": 6553217,
-    "one_shot.small": 273506,
-    "paging.large": 252164,
-    "reflow.mixed": 12400113,
-    "render.large": 821764,
-    "render.small": 821712,
-    "streaming.mixed": 12588850
+    "frame_full.large": 95208591,
+    "frame_windowed.large": 571976,
+    "one_shot.large": 4818831,
+    "one_shot.small": 201238,
+    "paging.large": 247834,
+    "reflow.mixed": 8660035,
+    "render.large": 554705,
+    "render.small": 554653,
+    "streaming.mixed": 9574100
   }
 }
