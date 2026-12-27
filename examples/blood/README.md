@@ -7,7 +7,8 @@ in Blood's own colors.
 
 Blood owns the loop and the work. `main.blood` runs four jobs (counting
 primes, the longest Collatz chain, π from the Leibniz series, and happy
-numbers) one slice per frame, and describes every frame to tuika. tuika owns
+numbers) in small slices against a 16 ms frame budget, and describes each
+frame to tuika. tuika owns
 the terminal: the alternate screen, raw mode, layout, components, and the
 repaint. The two meet at a small C ABI in [`bridge/`](bridge/src/lib.rs), a
 Rust static library that Blood links like any other C library.
@@ -30,7 +31,9 @@ cd examples/blood
 LIBRARY_PATH=../../target/release blood run
 ```
 
-Press `space` to pause, `r` to start over, and `q` or `esc` to quit.
+Press `space` to pause, `r` to start over, and `q` or `esc` to quit. The jobs
+finish in about half a second; `blood run -- --slow` gives them only a sliver of
+each frame so you can watch them go, which is how the recording runs.
 `blood test` runs the jobs' own tests, with the same `LIBRARY_PATH`.
 
 ## How it fits together
@@ -45,6 +48,18 @@ The bridge is immediate mode on purpose. Blood can hand C a slice or a flat
 struct, but not a closure for C to keep, so the program refills a small frame
 model before each `tuika_present`, and tuika repaints only the cells that
 changed.
+
+The loop does no work it doesn't need to:
+
+- It repaints only when something changed: a slice of work ran, a key was
+  pressed, or the terminal was resized (`tuika_poll_key` reports that too).
+- With nothing running (paused, or every job done) it blocks in
+  `tuika_poll_key` until a key or a resize arrives, so it uses no CPU while
+  idle.
+- It works through a frame's time budget rather than a fixed amount, so a
+  slow slice never delays keys by more than one small slice.
+- It takes every queued key before the next frame, and `defer` closes the
+  terminal on every way out of the loop.
 
 The recording comes from the real program:
 [`scripts/gen-blood-demo.sh`](../../scripts/gen-blood-demo.sh) builds both

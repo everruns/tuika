@@ -201,7 +201,7 @@ criterion = { version = "0.8", default-features = false, features = [
 # Instruction-count benchmark harness (deterministic, machine-independent) for
 # the committed baseline / CI regression gate. Needs Valgrind + a version-matched
 # `iai-callgrind-runner` installed (`cargo install iai-callgrind-runner`).
-iai-callgrind = "0.16.1"
+iai-callgrind = "0.16.2"
 # The `async` runner's tests drive `AsyncRunner` on a Tokio runtime with a fake
 # event stream; `test-util` gives paused-clock control so ticks are deterministic
 # instead of wall-clock-timed. Reachable only when `--features async` is on.

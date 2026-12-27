@@ -53,7 +53,8 @@ fn blood_palette() -> Palette {
 @derive(Copy)
 enum Kind { Primes, Collatz, Pi, Happy }
 
-/// A job runs in `SLICES` equal slices, one per frame, so the screen stays live.
+/// A job runs in `SLICES` small equal slices, so the loop can stop between any
+/// two of them when a frame's time budget runs out.
 struct Job {
     kind: Kind
     label: str
@@ -67,7 +68,7 @@ struct Job {
     ns: u64
 }
 
-const SLICES: u64 = 48
+const SLICES: u64 = 1000
 
 fn job(kind: Kind, label: str, short: str, limit: u64) -> Job {
     Job { kind, label: label.clone(), short: short.clone(), limit, done: 0, count: 0, best: 0, best_at: 0, sum: 0.0, ns: 0 }
@@ -183,62 +184,125 @@ fn answer(j: Job) -> str {
     }
 }
 
-fn bytes(s: str) -> Vec<u8> { std.bytes.of_str(s) }
+/// The whole program state. `current` is the running job; it equals
+/// `all.len()` once every job is done.
+struct App {
+    all: Vec<Job>
+    current: u64
+    paused: bool
+    quit: bool
+}
 
-/// Describe one frame and paint it.
-fn draw(all: Vec<Job>, current: u64, paused: bool) needs { Tuika } {
+fn fresh() -> App {
+    App { all: jobs(), current: 0, paused: false, quit: false }
+}
+
+/// Whether a job is still running.
+fn busy(app: App) -> bool { !app.paused && app.current < app.all.len() }
+
+/// Run slices until `budget_ns` is spent or nothing is left to run.
+fn run_for(mut app: App, budget_ns: u64) needs { std.sys.Clock } {
+    let started = std.sys.Clock.now()
+    loop {
+        if !busy(app) { break }
+        let i = app.current
+        step(mut app.all[i])
+        if app.all[i].done == SLICES { app.current += 1 }
+        if std.sys.Clock.now() - started >= budget_ns { break }
+    }
+}
+
+/// Apply one key. Returns whether the screen needs a repaint.
+fn on_key(mut app: App, key: u32) -> bool {
+    if key == 'q' || key == KEY_ESC {
+        app.quit = true
+        return false
+    }
+    if key == ' ' {
+        app.paused = !app.paused
+        return true
+    }
+    if key == 'r' {
+        app = fresh()
+        return true
+    }
+    key == KEY_RESIZE
+}
+
+/// Describe one frame and paint it. Only `present` can fail: the calls before it
+/// just fill the bridge's frame model, so its status covers the whole frame.
+fn draw(app: App) -> i32 needs { Tuika } {
+    let all = app.all
     Tuika.clear()
-    Tuika.tagline(bytes("a stupidly fast language for building anything"))
+    Tuika.tagline("a stupidly fast language for building anything")
     let total_ns: u64 = 0
     for i in 0..all.len() {
         let j = all[i]
         total_ns += j.ns
-        let status: u32 = if j.done == SLICES { 2 } else if i == current { 1 } else { 0 }
+        let status: u32 = if j.done == SLICES { 2 } else if i == app.current { 1 } else { 0 }
         // The bar already says how far a job is; the results table says the rest.
-        Tuika.add_job(bytes(j.label), bytes(""), status, j.done, SLICES)
+        Tuika.add_job(j.label, "", status, j.done, SLICES)
         if j.done == SLICES {
-            Tuika.add_result(bytes(j.short), bytes(answer(j)), bytes(millis(j.ns)))
+            Tuika.add_result(j.short, answer(j), millis(j.ns))
         }
     }
-    let line = if current >= all.len() {
+    let line = if app.current >= all.len() {
         "all ${all.len()} jobs done in ${millis(total_ns)} of Blood compute"
-    } else if paused {
-        "paused on job ${current + 1} of ${all.len()}"
+    } else if app.paused {
+        "paused on job ${app.current + 1} of ${all.len()}"
     } else {
-        "job ${current + 1} of ${all.len()}  ·  ${millis(total_ns)} so far"
+        "job ${app.current + 1} of ${all.len()}  ·  ${millis(total_ns)} so far"
     }
-    Tuika.status(bytes(line))
-    let _ = Tuika.present()
+    Tuika.status(line)
+    Tuika.present()
 }
 
+/// Key codes from the bridge's `tuika_poll_key`.
+const KEY_NONE: u32 = 0
 const KEY_ESC: u32 = 27
+const KEY_RESIZE: u32 = 0x110001
 
-/// Returns the exit status.
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Clock } {
+/// A frame is 16 ms. By default all of it goes to work, so the jobs run at full
+/// speed and keys are still read between frames. `--slow` gives work only
+/// `SLOW_WORK_NS` of each frame and sleeps the rest, so a recording can follow it.
+const FRAME_MS: u32 = 16
+const FRAME_NS: u64 = 16000000
+const SLOW_WORK_NS: u64 = 1500000
+/// With nothing running, the loop blocks until a key or a resize arrives.
+const IDLE_MS: u32 = 60000
+
+/// Returns the exit status. Pass `--slow` to watch the jobs progress.
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Clock, std.sys.Env } {
+    let slow = std.os.args().contains("--slow")
+    let work_ns = if slow { SLOW_WORK_NS } else { FRAME_NS }
     provide { Tuika } {
         if Tuika.open(blood_palette()) != 0 {
             std.sys.Stdio.eprintln("demo: cannot open the terminal")
             return 1
         }
-        let all = jobs()
-        let current: u64 = 0
-        let paused = false
+        // Leaves the alternate screen on every return below.
+        defer Tuika.close()
+        let app = fresh()
+        let dirty = true
         loop {
-            if !paused && current < all.len() {
-                step(mut all[current])
-                if all[current].done == SLICES { current += 1 }
+            if busy(app) {
+                run_for(mut app, work_ns)
+                dirty = true
             }
-            draw(all, current, paused)
-            let key = Tuika.poll_key(30)
-            if key == 'q' || key == KEY_ESC { break }
-            if key == ' ' { paused = !paused }
-            if key == 'r' {
-                all = jobs()
-                current = 0
-                paused = false
+            if dirty {
+                if draw(app) != 0 { return 1 }
+                dirty = false
             }
+            let wait: u32 = if !busy(app) { IDLE_MS } else if slow { FRAME_MS } else { 0 }
+            // Wait once, then take every key already queued.
+            let key = Tuika.poll_key(wait)
+            loop {
+                if key == KEY_NONE { break }
+                if on_key(mut app, key) { dirty = true }
+                key = Tuika.poll_key(0)
+            }
+            if app.quit { break }
         }
-        Tuika.close()
         0
     }
 }
@@ -258,6 +322,15 @@ test "numbers are grouped by thousands" {
     assert grouped(999) == "999"
     assert grouped(1000) == "1,000"
     assert grouped(2000000) == "2,000,000"
+}
+
+test "keys steer the app" {
+    let app = fresh()
+    assert on_key(mut app, ' ') && app.paused && !busy(app)
+    assert on_key(mut app, ' ') && !app.paused && busy(app)
+    assert on_key(mut app, KEY_RESIZE)
+    assert !on_key(mut app, 'x')
+    assert !on_key(mut app, 'q') && app.quit
 }
 
 test "floats are cut to a few decimals" {
