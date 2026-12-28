@@ -22,7 +22,9 @@ This skill is outcome-oriented. Choose the smallest set of actions that closes t
 - knowledge or docs drift
 - surface drift across API / rustdoc / README / guides / demo scenes / tests
 - stale demo recordings that no longer match what the code renders
-- test coverage gaps
+- test coverage gaps. For [application tests](../../../docs/testing.md), check
+  deterministic replay and resize at the public boundary with
+  `cargo test --test test_session`. Keep virtual time independent of sleeps.
 - code simplification / removing over-abstraction and dead code
 - security hygiene review
 - performance review of recently changed code

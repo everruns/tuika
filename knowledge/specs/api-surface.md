@@ -32,6 +32,10 @@ Four levels, each with one job:
 | `screen` | which part of the terminal a frame owns, and publishing above a split footer | it decides or manipulates the reserved region |
 | `prelude` | the spine plus all components, in one glob | an application wants it without thinking |
 
+Host test utilities live under `testing`. Keep the runner signal, event and
+accessibility types canonical. A test session reuses these types so hosts can
+move fixtures between levels without maintaining a parallel input vocabulary.
+
 Everything else stays behind its own module path: `navigation::ScreenStack`
 (also in the prelude, because a multi-screen app names it constantly), `themes::by_name`,
 `probe::RectProbe`, `access::Semantic`, `width::str_cols`, `framebuffer::FrameBuffer`,

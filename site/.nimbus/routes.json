@@ -140,6 +140,7 @@
     "/docs-assets/styling/styling-default.gif",
     "/docs-assets/styling/styling-mono.gif",
     "/docs-assets/styling/styling-vivid.gif",
+    "/docs-assets/testing.md",
     "/docs-assets/themes.md",
     "/docs-assets/themes/theme-dracula.gif",
     "/docs-assets/themes/theme-gruvbox-dark.gif",
@@ -199,6 +200,7 @@
     "/og/routing.png",
     "/og/showcases.png",
     "/og/styling.png",
+    "/og/testing.png",
     "/og/themes.png",
     "/releases",
     "/releases/0.10.0",
@@ -252,6 +254,9 @@
     "/styling",
     "/styling/index.md",
     "/styling/index.mdx",
+    "/testing",
+    "/testing/index.md",
+    "/testing/index.mdx",
     "/themes",
     "/themes/index.md",
     "/themes/index.mdx"
@@ -263,5 +268,5 @@
     "docs": ""
   },
   "opaqueNamespaces": [],
-  "builtAt": "2026-12-07T03:56:08.649Z"
+  "builtAt": "2026-12-28T02:28:20.406Z"
 }

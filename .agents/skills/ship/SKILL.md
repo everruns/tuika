@@ -44,6 +44,9 @@ Use this skill when the user asks to:
    - Validation must match risk. For bugs, prefer a failing test first when practical.
 
 3. **The changed feature is tested before merge.**
+   - For multi-event behavior use [TestSession](../../../docs/testing.md).
+     Exercise input through the public API, replay with a fresh app, and check
+     focus plus the effect of the next key. Keep protocol tests in a PTY.
    - Every behavior change MUST be covered by an automated test that exercises
      the new or changed behavior directly — not merely adjacent code that still
      compiles. Add or update the test as part of the change.
