@@ -152,3 +152,20 @@ and around-the-circle labels look right in graphics and wrong in cells, and a
 feature that only survives one renderer is the divergence this contract exists
 to prevent. The rest require a future design that preserves parity rather than
 silently degrading one renderer.
+
+## Channelkit interchange
+
+The optional `spec` feature accepts the same ChartSpec v1 payload as
+[Channelkit's plot block](https://github.com/everruns/channelkit/blob/main/knowledge/foundations/charts.md).
+This is a bounded interchange grammar. Native builders retain arbitrary series
+positions, domain clipping, styling and focus. Sharing only the payload lets
+both packages evolve and ship independently. The host remains responsible for
+input size and all transport.
+
+Keep the [Channelkit definition](https://github.com/everruns/channelkit/blob/main/crates/channelkit/src/chart_spec.rs)
+and the two copies of `chart_cases.json` synchronized. Run
+`cargo test -p tuika-charts --features spec` here and `just chart-parity ../tuika`
+in a sibling Channelkit checkout. Channelkit adds JSON Schema metadata.
+Changes to the meaning of existing data require a new version. Signed stacks
+use Tuika's cumulative baseline. Percent stacks accept nonnegative values,
+keep empty totals at zero and reserve the entire percentage scale.

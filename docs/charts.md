@@ -384,3 +384,39 @@ Run the adaptive gallery with `q` or `Esc` to quit:
 cargo run -p tuika-charts --example charts
 cargo run -p tuika-charts --example charts -- --theme gruvbox-dark
 ```
+
+## Read a Channelkit plot
+
+In a source checkout, enable the optional `spec` feature of `tuika-charts`.
+Pass the JSON inside a [Channelkit plot block](https://github.com/everruns/channelkit/blob/main/docs/charts.md#share-a-plot-with-tuika)
+to the parser. Limit the input size in the host before parsing.
+
+```rust
+use tuika_charts::{Chart, ChartSpec};
+
+fn latency() -> Result<Chart, &'static str> {
+    let spec = ChartSpec::parse(r#"{
+        "version":"1",
+        "title":"Latency",
+        "x":{"type":"numeric","values":[0,1,4]},
+        "y":{"unit":"ms"},
+        "series":[
+            {"type":"band","name":"Range","lower":[5,10,8],"values":[30,40,50]},
+            {"type":"line","name":"Median","values":[15,25,32],"markers":true}
+        ]
+    }"#)?;
+    Chart::from_spec(&spec)
+}
+```
+
+ChartSpec v1 requires 1–64 shared category labels or increasing numeric positions,
+1–6 named series and at most four labeled references. Lines, steps, scatter,
+bars, areas and filled bands can share axes. Only bars support horizontal
+orientation. Stack bars together or areas together. Normal stacks use running
+totals. Percent stacks require nonnegative samples. Automatic value domains
+include zero. Explicit domains must contain the data and value references.
+Standalone categorical charts support a donut, a percentage gauge drawn as a
+ring, or a sparkline drawn as a line with hidden axes. Invalid combinations
+return errors. Native builders retain their existing domain and clipping rules.
+
+Run `cargo test -p tuika-charts --features spec` for the shared examples.

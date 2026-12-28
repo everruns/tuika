@@ -45,7 +45,7 @@ the reason for a decision is cheapest to write down while it is still at hand.
 
 - [Markdown](specs/markdown.md) — CommonMark rendering, streaming, highlighting, and structured block parsing.
 - [Images](specs/images.md) — terminal graphics protocols over reserved cells.
-- [Adaptive charts](specs/charts.md) — portable chart grammar and graphics/cell rendering parity in `tuika-charts`.
+- [Adaptive charts](specs/charts.md) — Channelkit ChartSpec v1 and graphics/cell rendering parity in `tuika-charts`.
 - [Keymap](specs/keymap.md) — declarative key-binding dispatch.
 - [Input routing](specs/input-routing.md) — which surface receives an event, and why delivery is a toolkit concern.
 - [Styling](specs/styling.md) — themes as tokens, stylesheets as rules.

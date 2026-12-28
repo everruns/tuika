@@ -15,11 +15,17 @@ use tuika::ui::Rect;
 use tuika::ui::{Color, Style};
 use tuika::{RenderCtx, Size, Surface, View};
 
+#[cfg(feature = "spec")]
+mod chart_spec;
+#[cfg(feature = "spec")]
+pub use chart_spec::*;
 mod axis;
 mod cells;
 mod graphics;
 mod model;
 mod plan;
+#[cfg(feature = "spec")]
+mod portable;
 mod reference;
 
 pub use axis::Axis;

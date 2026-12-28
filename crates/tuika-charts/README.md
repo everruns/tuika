@@ -174,3 +174,11 @@ which keeps snapshots and tests deterministic.
 
 See the full [chart guide](https://github.com/everruns/tuika/blob/main/docs/charts.md)
 for domains, fallback behavior, and the intentionally portable grammar.
+
+## Portable JSON
+
+The source tree supports [Channelkit ChartSpec v1](https://github.com/everruns/channelkit/blob/main/docs/charts.md#share-a-plot-with-tuika)
+with the optional `spec` feature. Use `ChartSpec::parse(json)` followed by
+`Chart::from_spec(&spec)` to create a regular adaptive view. See the
+[example](https://github.com/everruns/tuika/blob/main/docs/charts.md#read-a-channelkit-plot).
+Default builds keep the existing dependency set.

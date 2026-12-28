@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+- [Adaptive charts](specs/charts.md) define an opt-in ChartSpec v1 interchange format with Channelkit and mirrored conformance examples.
+
 - [Application testing](processes/testing.md) pairs cell and semantic assertions on one paint, with explicit virtual ticks and replay.
 
 ## 2026-12-10

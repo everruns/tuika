@@ -1,0 +1,33 @@
+{
+  "valid": [
+    {"version":"1","title":"Latency","x":{"type":"numeric","values":[0,1,4]},"y":{"title":"Response time","unit":"ms","domain":[0,100]},"series":[{"type":"band","name":"Range","lower":[5,10,8],"values":[30,40,50]},{"type":"line","name":"Median","values":[15,25,32],"markers":true,"dashed":true},{"type":"step","name":"Target","values":[40,50,50]},{"type":"scatter","name":"Outliers","values":[52,63,70]}],"references":[{"axis":"y","value":60,"label":"SLO","dashed":true},{"axis":"x","value":1,"label":"Deploy"}]},
+    {"version":"1","title":"Mix","x":{"type":"category","labels":["A","B"]},"stack":"percent","orientation":"horizontal","series":[{"type":"bar","name":"OK","values":[3,0]},{"type":"bar","name":"Retry","values":[1,0]}]},
+    {"version":"1","title":"Net","x":{"type":"category","labels":["A","B"]},"stack":"normal","series":[{"type":"area","name":"In","values":[3,1]},{"type":"area","name":"Out","values":[-1,-2]}]},
+    {"version":"1","title":"Shares","x":{"type":"category","labels":["A","B"]},"series":[{"type":"donut","name":"Share","values":[1,2]}]},
+    {"version":"1","title":"Quota","x":{"type":"category","labels":["Used"]},"series":[{"type":"gauge","name":"Disk","values":[72]}]},
+    {"version":"1","title":"Trend","x":{"type":"category","labels":["A","B"]},"series":[{"type":"sparkline","name":"Sales","values":[3,6]}]},
+    {"version":"1","title":"Orders","x":{"type":"numeric","values":[1,3,10]},"series":[{"type":"bar","name":"Daily","values":[2,5,8]},{"type":"line","name":"Plan","values":[4,6,7]}]},
+    {"version":"1","title":"Test","x":{"type":"category","labels":["A","B"]},"series":[{"type":"area","name":"v","values":[0,0]}],"stack":"percent","y":{"domain":[0,100]}},
+    {"version":"1","title":"Test","x":{"type":"category","labels":["A","B"]},"series":[{"type":"bar","name":"a","values":[-2,3]},{"type":"bar","name":"b","values":[1,2]}]}
+  ],
+  "invalid": [
+    {"version":"2","title":"T","x":{"type":"category","labels":["A"]},"series":[{"type":"bar","name":"A","values":[1]}]},
+    {"version":"1","title":"T","x":{"type":"numeric","values":[1,1]},"series":[{"type":"line","name":"A","values":[1,2]}]},
+    {"version":"1","title":"T","x":{"type":"category","labels":["A","B"]},"series":[{"type":"band","name":"A","values":[1,2],"lower":[2,1]}]},
+    {"version":"1","title":"T","x":{"type":"category","labels":["A"]},"stack":"percent","series":[{"type":"bar","name":"A","values":[-1]}]},
+    {"version":"1","title":"T","x":{"type":"category","labels":["A"]},"series":[{"type":"bar","name":"A","values":[1],"url":"https://example.invalid"}]},
+    {"version":"1","title":"T","x":{"type":"category","labels":["A"]},"y":{"domain":[0,1]},"series":[{"type":"bar","name":"A","values":[2]}]},
+    {"version":"1","title":"T","x":{"type":"category","labels":["A","B"]},"stack":"normal","series":[{"type":"area","name":"A","values":[1,1]},{"type":"bar","name":"B","values":[1,1]}]},
+    {"version":"1","title":"Test","x":{"type":"category","labels":["A","B"]},"series":[{"type":"gauge","name":"v","values":[1,2]}]},
+    {"version":"1","title":"Test","x":{"type":"category","labels":["A","B"]},"series":[{"type":"donut","name":"v","values":[0,0]}]},
+    {"version":"1","title":"Test","x":{"type":"category","labels":["A","B"]},"series":[{"type":"area","name":"v","values":[1,2],"markers":true}]},
+    {"version":"1","title":"Test","x":{"type":"category","labels":["A","B"]},"series":[{"type":"band","name":"v","values":[1,2]}]},
+    {"version":"1","title":"Test","x":{"type":"category","labels":["A","B"]},"series":[{"type":"bar","name":"v","values":[1]}]},
+    {"version":"1","title":"Test","x":{"type":"category","labels":["A","B"]},"series":[{"type":"scatter","name":"v","values":[1,2],"dashed":true}]},
+    {"version":"1","title":"Test","x":{"type":"category","labels":["a","a"]},"series":[{"type":"bar","name":"v","values":[1,2]}]},
+    {"version":"1","title":"Test","x":{"type":"category","labels":["A","B"]},"series":[{"type":"bar","name":"v","values":[1,2]}],"references":[{"axis":"x","label":"event","value":9}]},
+    {"version":"1","title":"Test","x":{"type":"category","labels":["A","B"]},"series":[{"type":"bar","name":"v","values":[1,2]}],"stack":"percent","y":{"unit":"ms"}},
+    {"version":"1","title":"Test","x":{"type":"category","labels":["A","B"]},"series":[{"type":"line","name":"v","values":[1,2]}],"orientation":"horizontal"},
+    {"version":"1","title":"Test","x":{"type":"category","labels":["A","B"]},"series":[]}
+  ]
+}

@@ -15,6 +15,9 @@ described in the release process begins with the entry below.
 
 ### Added
 
+- `tuika-charts` gains an opt-in `spec` feature for Channelkit ChartSpec v1.
+  Parse bounded JSON with `ChartSpec::parse` and build a view with `Chart::from_spec`.
+
 - `testing::{TestSession, TestClock, TestStep}` for replayable application tests with timed inputs, cell snapshots and accessibility assertions.
 
 - `examples/blood`: a [Blood](https://github.com/anomalyco/blood) program
