@@ -15,6 +15,8 @@ described in the release process begins with the entry below.
 
 ### Added
 
+- `testing::{TestSession, TestClock, TestStep}` for replayable application tests with timed inputs, cell snapshots and accessibility assertions.
+
 - `examples/blood`: a [Blood](https://github.com/anomalyco/blood) program
   driving tuika through a small C ABI, themed in Blood's colors.
 - `access::AccessBridge` and `Runner::with_access_bridge` /

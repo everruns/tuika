@@ -262,3 +262,18 @@ break surfaces locally instead of waiting for CI.
 - [shipping.md](./shipping.md)
 - [architecture.md](../specs/architecture.md)
 - [out-of-band.md](../specs/out-of-band.md)
+
+## Application sequences
+
+A headless session reuses the harness for theme, viewport, state and frame
+numbering. A session adds a last painted frame and an ordered input record.
+A snapshot must never force a redraw. Render the accessibility document and
+cells in the same pass, since rendering twice can alter probes or animation.
+Capture typed worker messages at the application boundary. Recording effects
+or arbitrary host state would make replay dependent on external resources.
+
+Time moves only on an explicit tick. The application decides what an elapsed
+interval means. This keeps deadlines and event ordering reproducible without
+imposing a scheduler, global clock, or tick cadence on hosts. Test the same
+sequence against a fresh application and compare cells and semantic outcomes.
+See [the testing guide](../../docs/testing.md).

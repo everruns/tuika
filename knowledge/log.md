@@ -1,5 +1,9 @@
 # Knowledge Log
 
+## 2026-12-28
+
+- [Application testing](processes/testing.md) pairs cell and semantic assertions on one paint, with explicit virtual ticks and replay.
+
 ## 2026-12-10
 
 - **Platform accessibility bridges**

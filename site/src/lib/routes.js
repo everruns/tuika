@@ -11,6 +11,7 @@ export const GUIDE_SLUGS = Object.freeze([
   "routing",
   "showcases",
   "styling",
+  "testing",
   "themes",
 ]);
 

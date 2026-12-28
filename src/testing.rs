@@ -1,4 +1,7 @@
-//! Public helpers for hermetic view and resize tests.
+//! Hermetic view and application tests.
+//!
+//! Use [`render`] for one view, [`TestHarness`] for individual updates,
+//! and [`TestSession`] for recorded input sequences and semantic assertions.
 
 use crate::buffer::Buffer;
 use crate::geometry::Rect;
@@ -89,20 +92,28 @@ impl<S> TestHarness<S> {
         update: impl FnOnce(&mut S, Signal) -> UpdateResult,
         view: impl FnOnce(&S, u64) -> Element,
     ) -> (UpdateResult, Option<Buffer>) {
-        let resized = self.apply_resize_signal(&signal);
-        let result = update(&mut self.state, signal);
-        let frame = (result != UpdateResult::Exit && (result == UpdateResult::Dirty || resized))
-            .then(|| self.render(view));
+        let (result, redraw) = self.dispatch(signal, update);
+        let frame = redraw.then(|| self.render(view));
         (result, frame)
     }
 
-    fn apply_resize_signal(&mut self, signal: &Signal) -> bool {
-        if let Signal::Event(Event::Resize { width, height }) = signal {
+    // Keep one redraw decision for closure, application and recorded tests.
+    fn dispatch<M>(
+        &mut self,
+        signal: Signal<M>,
+        update: impl FnOnce(&mut S, Signal<M>) -> UpdateResult,
+    ) -> (UpdateResult, bool) {
+        let resized = if let Signal::Event(Event::Resize { width, height }) = &signal {
             self.resize(*width, *height);
             true
         } else {
             false
-        }
+        };
+        let result = update(&mut self.state, signal);
+        (
+            result,
+            result != UpdateResult::Exit && (result == UpdateResult::Dirty || resized),
+        )
     }
 }
 
@@ -122,10 +133,8 @@ impl<A: Application> TestHarness<A> {
     /// matching the terminal runners even when `update` returns
     /// [`UpdateResult::Clean`].
     pub fn step_app(&mut self, signal: Signal) -> (UpdateResult, Option<Buffer>) {
-        let resized = self.apply_resize_signal(&signal);
-        let result = self.state.update(signal);
-        let frame = (result != UpdateResult::Exit && (result == UpdateResult::Dirty || resized))
-            .then(|| self.render_app());
+        let (result, redraw) = self.dispatch(signal, Application::update);
+        let frame = redraw.then(|| self.render_app());
         (result, frame)
     }
 }
@@ -423,3 +432,6 @@ mod status_recorder_tests {
         );
     }
 }
+
+mod session;
+pub use session::{TestClock, TestSession, TestStep};

@@ -37,6 +37,7 @@ made from a few widgets, ratatui alone may be enough.
 - [Keymap](https://tuika.dev/keymap/index.md)
 - [Styling](https://tuika.dev/styling/index.md)
 - [Themes](https://tuika.dev/themes/index.md)
+- [Testing applications](https://tuika.dev/testing/index.md)
 - [Terminal features](https://tuika.dev/features/index.md)
 - [Charts](https://tuika.dev/charts/index.md)
 - [Showcases](https://tuika.dev/showcases/index.md)

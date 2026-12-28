@@ -25,6 +25,7 @@ terminal UI with tuika without requiring knowledge of repository internals.
   - `docs/components.md` — the component-gallery index;
     `docs/components/*.md` holds its focused family pages. Together they remain
     **presentational only**: no build or regeneration instructions.
+  - `docs/testing.md`, application simulation, virtual time and replay.
   - `docs/features.md`, `docs/keymap.md`, `docs/layout.md`, `docs/markdown.md`,
     `docs/styling.md`, `docs/themes.md` — focused guides, each with its generated assets in a
     same-named subdirectory, except `docs/markdown.md`, which reuses the
