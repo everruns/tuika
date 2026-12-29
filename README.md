@@ -567,6 +567,7 @@ palette, for example `cargo run --example gallery -- --theme gruvbox-dark`.
 | [`gallery`](examples/gallery.rs)  | `cargo run --example gallery`    | motion components + native OSC 9;4 progress and OSC 8 links |
 | [`markdown`](examples/markdown.rs) | `cargo run --example markdown`   | streaming `MarkdownState` + highlighted `CodeBlock`, native OSC 8 links, following the stream until you scroll back |
 | [`select`](examples/select.rs)   | `cargo run --example select`     | interactive multi-select with aliases, numbers, and mouse hit-testing |
+| [`restyle`](examples/restyle.rs) | `cargo run --example restyle`    | one list and slider drawn three ways from the same state, keys, typeahead, clicks, and drags intact |
 | [`keyed_table`](examples/keyed_table.rs) | `cargo run --example keyed_table` | dynamic borrowed rows, stable keyed selection, filtering, and reordering |
 | [`tree_list`](examples/tree_list.rs) | `cargo run --example tree_list` | expandable stable-id tree, refresh, mouse selection, and persistent scrolling |
 | [`screens`](examples/screens.rs) | `cargo run --example screens`    | `ScreenStack` navigation: open a screen, go back to the same selection and focus |

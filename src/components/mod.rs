@@ -63,6 +63,7 @@ mod textarea;
 mod textinput;
 pub mod toast;
 mod tree_list;
+mod typeahead;
 mod viewport;
 mod virtualization;
 
@@ -125,5 +126,6 @@ pub use textinput::{
 };
 pub use toast::{ToastLevel, ToastList, Toasts};
 pub use tree_list::{TreeList, TreeRow, TreeState};
+pub use typeahead::Typeahead;
 pub use viewport::Viewport;
 pub use virtualization::{Scrollbar, SelectionAnchor, VirtualWindow};

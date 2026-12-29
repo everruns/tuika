@@ -16,7 +16,9 @@ use crate::geometry::Size;
 use crate::surface::Surface;
 use crate::view::{RenderCtx, View};
 
-use super::{ClickAction, OptionHits, Scrollbar, SelectionAnchor, VirtualWindow};
+use std::time::Instant;
+
+use super::{ClickAction, OptionHits, Scrollbar, SelectionAnchor, Typeahead, VirtualWindow};
 
 /// Optional navigation bindings for [`SelectState`].
 ///
@@ -392,6 +394,34 @@ impl SelectState {
             InputOutcome::Submitted
         } else {
             InputOutcome::Changed
+        }
+    }
+
+    /// Jump to the option whose label starts with what the user is typing.
+    ///
+    /// Feed every key the list's other handlers [`Ignored`](InputOutcome::Ignored)
+    /// here — after [`handle_with`](Self::handle_with), so `j`/`k` and digit
+    /// aliases keep their meaning when enabled. `labels` holds the text the
+    /// user sees for each option, in list order; `now` is the frame's clock.
+    /// Reports [`Changed`](InputOutcome::Changed) when the highlight moves,
+    /// [`Consumed`](InputOutcome::Consumed) for a typed letter that matches
+    /// nothing new, and [`Ignored`](InputOutcome::Ignored) for any other key.
+    pub fn handle_typeahead<S: AsRef<str>>(
+        &mut self,
+        event: &Event,
+        typeahead: &mut Typeahead,
+        labels: &[S],
+        now: Instant,
+    ) -> InputOutcome {
+        if !typeahead.feed(event, now) {
+            return InputOutcome::Ignored;
+        }
+        match typeahead.find(labels, self.selected) {
+            Some(index) if self.selected != Some(index) => {
+                self.selected = Some(index);
+                InputOutcome::Changed
+            }
+            _ => InputOutcome::Consumed,
         }
     }
 
@@ -881,6 +911,51 @@ impl View for SelectList {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typeahead_moves_the_highlight_after_other_handlers() {
+        use std::time::Instant;
+
+        let labels = ["Tokyo", "Dublin", "Seoul", "Sydney"];
+        let mut state = SelectState::new();
+        let mut typeahead = Typeahead::new();
+        let now = Instant::now();
+        let key = |c| Event::Key(crate::event::Key::new(KeyCode::Char(c)));
+
+        // `j` is an alias when vim navigation is on, so it never reaches typeahead.
+        let vim = SelectNavigation {
+            vim: true,
+            ..SelectNavigation::default()
+        };
+        assert_eq!(state.handle_with(&key('j'), 4, vim), InputOutcome::Changed);
+        assert_eq!(state.selected(), Some(1));
+
+        assert_eq!(
+            state.handle_typeahead(&key('s'), &mut typeahead, &labels, now),
+            InputOutcome::Changed
+        );
+        assert_eq!(state.selected(), Some(2));
+        assert_eq!(
+            state.handle_typeahead(&key('e'), &mut typeahead, &labels, now),
+            InputOutcome::Consumed,
+            "\"se\" still matches Seoul"
+        );
+        assert_eq!(
+            state.handle_typeahead(&key('x'), &mut typeahead, &labels, now),
+            InputOutcome::Consumed,
+            "no match keeps the highlight"
+        );
+        assert_eq!(state.selected(), Some(2));
+        assert_eq!(
+            state.handle_typeahead(
+                &Event::Key(crate::event::Key::new(KeyCode::Down)),
+                &mut typeahead,
+                &labels,
+                now
+            ),
+            InputOutcome::Ignored
+        );
+    }
     use crate::event::{Event, InputOutcome, Key, KeyCode};
     use crate::style::Theme;
     use crate::tests::support::{buffer, rainbow_theme, row};

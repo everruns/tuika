@@ -89,6 +89,14 @@ rather than adding a second layer above it.
   one-click choice is held briefly by `ClickConfirm`, driven by host time,
   because confirming in the same frame closes the picker before the user sees
   what they hit.
+- **Behavior is separable from drawing.** Every interactive component's input
+  — keys, typeahead, clicks, drags — lives in its state, never in its view, so
+  a host can paint a component its own way and keep all of it. The pieces a
+  view would otherwise own are open to host views too: `OptionHits::record` for
+  click geometry, a `RectProbe` around a host-drawn slider track for
+  `SliderState::handle_mouse`, and `Typeahead` for type-to-jump. This is
+  tuika's answer to "headless component" libraries: no separate behavior layer,
+  because the `*State` structs already are one.
 - **Key bindings are the help source of truth**: active labeled bindings expose
   layer priority, and component adapters derive responsive footer hints and
   complete help rows from the same declarations used for dispatch.

@@ -9,18 +9,36 @@
 use crate::geometry::Rect;
 use crate::style::{Modifier, Style};
 
-use crate::event::{Event, InputOutcome, KeyCode};
+use crate::event::{Event, InputOutcome, KeyCode, MouseButton, MouseKind};
 use crate::geometry::Size;
+use crate::probe::RectProbe;
 use crate::surface::Surface;
 use crate::view::{RenderCtx, View};
 
 /// The value, range, and step of a [`Slider`], persisted by the host.
-#[derive(Clone, Copy, Debug, PartialEq)]
+///
+/// Keys go through [`handle`](Self::handle) and the pointer through
+/// [`handle_mouse`](Self::handle_mouse); neither needs the [`Slider`] view, so a
+/// host can draw its own track and keep both.
+#[derive(Clone, Copy, Debug)]
 pub struct SliderState {
     value: f32,
     min: f32,
     max: f32,
     step: f32,
+    /// A left press on the track is held, so drags follow it off the track.
+    dragging: bool,
+}
+
+/// Two states are equal when their value, range, and step are; an in-flight
+/// drag is interaction state, not part of the value.
+impl PartialEq for SliderState {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+            && self.min == other.min
+            && self.max == other.max
+            && self.step == other.step
+    }
 }
 
 impl Default for SliderState {
@@ -42,6 +60,7 @@ impl SliderState {
             min,
             max,
             step,
+            dragging: false,
         }
     }
 
@@ -102,6 +121,87 @@ impl SliderState {
         self.set_value(self.value - self.step);
     }
 
+    /// Whether a press on the track is being dragged.
+    pub fn is_dragging(&self) -> bool {
+        self.dragging
+    }
+
+    /// Apply the pointer against the cells of the track the host painted.
+    ///
+    /// A plain left press inside `track` sets the value from the column — the
+    /// first cell is `min`, the last is `max` — and starts a drag. Left drags
+    /// then follow the pointer, even off the track (the value clamps at the
+    /// ends), until the release. Reports [`InputOutcome::Changed`] when the
+    /// value moves and [`InputOutcome::Consumed`] for a press, drag, or release
+    /// that leaves it; anything else is [`InputOutcome::Ignored`].
+    ///
+    /// `track` is where the track was painted: [`Slider::track`] records it for
+    /// the built-in view, and a host-drawn track can wrap itself in
+    /// [`RectProbe::wrap`]. Drags arrive only when the screen captures mouse
+    /// motion ([`ScreenMode::with_mouse_capture`](crate::ScreenMode::with_mouse_capture)).
+    ///
+    /// ```
+    /// use tuika::prelude::*;
+    ///
+    /// let mut state = SliderState::new(0.0, 10.0, 0.0).step(1.0);
+    /// let track = Rect::new(0, 0, 11, 1);
+    /// let at = |kind, column| Event::Mouse(Mouse::at(kind, column, 0));
+    ///
+    /// let down = at(MouseKind::Down(MouseButton::Left), 4);
+    /// assert_eq!(state.handle_mouse(&down, track), InputOutcome::Changed);
+    /// assert_eq!(state.value(), 4.0);
+    ///
+    /// // The drag keeps following the pointer past the end of the track.
+    /// let _ = state.handle_mouse(&at(MouseKind::Drag(MouseButton::Left), 40), track);
+    /// assert_eq!(state.value(), 10.0);
+    /// let _ = state.handle_mouse(&at(MouseKind::Up(MouseButton::Left), 40), track);
+    /// assert!(!state.is_dragging());
+    /// ```
+    pub fn handle_mouse(&mut self, event: &Event, track: Rect) -> InputOutcome {
+        let Event::Mouse(mouse) = event else {
+            return InputOutcome::Ignored;
+        };
+        match mouse.kind {
+            MouseKind::Down(MouseButton::Left) => {
+                if !mouse.plain()
+                    || track.is_empty()
+                    || !track.contains(crate::geometry::Position::new(mouse.column, mouse.row))
+                {
+                    return InputOutcome::Ignored;
+                }
+                self.dragging = true;
+            }
+            MouseKind::Drag(MouseButton::Left) if self.dragging => {}
+            MouseKind::Up(MouseButton::Left) if self.dragging => {
+                self.dragging = false;
+                return InputOutcome::Consumed;
+            }
+            _ => return InputOutcome::Ignored,
+        }
+        let before = self.value;
+        self.set_column(mouse.column, track);
+        if self.value == before {
+            InputOutcome::Consumed
+        } else {
+            InputOutcome::Changed
+        }
+    }
+
+    /// Map a column onto the track, matching where [`Slider`] draws the thumb,
+    /// and snap to the step so a click lands on a value the keys can reach.
+    fn set_column(&mut self, column: u16, track: Rect) {
+        let last = track.width.saturating_sub(1);
+        let offset = column.saturating_sub(track.x).min(last);
+        let ratio = if last == 0 {
+            0.0
+        } else {
+            f32::from(offset) / f32::from(last)
+        };
+        let raw = self.min + ratio * (self.max - self.min);
+        let steps = ((raw - self.min) / self.step).round();
+        self.set_value(self.min + steps * self.step);
+    }
+
     /// Apply a key: Right/Up step up, Left/Down step down, PageUp/PageDown jump
     /// ten steps, Home/End snap to the bounds. Reports
     /// [`InputOutcome::Changed`] when the value moves and
@@ -150,6 +250,7 @@ impl SliderState {
 pub struct Slider {
     ratio: f32,
     label: Option<String>,
+    track: Option<RectProbe>,
 }
 
 impl Slider {
@@ -158,6 +259,7 @@ impl Slider {
         Self {
             ratio: state.ratio(),
             label: None,
+            track: None,
         }
     }
 
@@ -165,6 +267,13 @@ impl Slider {
     /// Whole numbers render without a fractional part.
     pub fn label(mut self, state: &SliderState) -> Self {
         self.label = Some(format_value(state.value()));
+        self
+    }
+
+    /// Report the cells of the track — the slider minus its label — to `probe`
+    /// on every paint, for [`SliderState::handle_mouse`].
+    pub fn track(mut self, probe: &RectProbe) -> Self {
+        self.track = Some(probe.clone());
         self
     }
 
@@ -191,6 +300,9 @@ impl View for Slider {
     }
 
     fn render(&self, area: Rect, surface: &mut Surface, ctx: &RenderCtx) {
+        if let Some(probe) = &self.track {
+            probe.set(Rect::ZERO);
+        }
         if area.width == 0 || area.height == 0 {
             return;
         }
@@ -210,6 +322,9 @@ impl View for Slider {
         let bar_w = area.width.saturating_sub(suffix_w);
         if bar_w == 0 {
             return;
+        }
+        if let Some(probe) = &self.track {
+            probe.set(Rect::new(area.x, area.y, bar_w, 1).intersection(surface.area()));
         }
 
         // Thumb sits at the cell nearest the ratio across the track.
@@ -316,6 +431,109 @@ mod tests {
         assert_eq!(buf[(0, 0)].fg, t.accent);
         assert_eq!(buf[(9, 0)].symbol(), "●");
         assert_eq!(buf[(9, 0)].fg, t.accent);
+    }
+
+    fn mouse(kind: MouseKind, column: u16) -> Event {
+        Event::Mouse(crate::event::Mouse::at(kind, column, 0))
+    }
+
+    #[test]
+    fn press_drag_release_follow_the_pointer() {
+        let mut s = SliderState::new(0.0, 100.0, 0.0).step(10.0);
+        let track = Rect::new(2, 0, 11, 1);
+        let left = MouseButton::Left;
+        // A drag that did not start on the track is not ours.
+        assert_eq!(
+            s.handle_mouse(&mouse(MouseKind::Drag(left), 5), track),
+            InputOutcome::Ignored
+        );
+        assert_eq!(
+            s.handle_mouse(&mouse(MouseKind::Down(left), 7), track),
+            InputOutcome::Changed
+        );
+        assert_eq!(s.value(), 50.0);
+        assert!(s.is_dragging());
+        // Off the left end clamps to min; off the right end to max.
+        let _ = s.handle_mouse(&mouse(MouseKind::Drag(left), 0), track);
+        assert_eq!(s.value(), 0.0);
+        let _ = s.handle_mouse(&mouse(MouseKind::Drag(left), 90), track);
+        assert_eq!(s.value(), 100.0);
+        assert_eq!(
+            s.handle_mouse(&mouse(MouseKind::Drag(left), 90), track),
+            InputOutcome::Consumed
+        );
+        assert_eq!(
+            s.handle_mouse(&mouse(MouseKind::Up(left), 90), track),
+            InputOutcome::Consumed
+        );
+        assert!(!s.is_dragging());
+        assert_eq!(
+            s.handle_mouse(&mouse(MouseKind::Drag(left), 3), track),
+            InputOutcome::Ignored
+        );
+        // Drag state is not part of equality.
+        assert_eq!(s, SliderState::new(0.0, 100.0, 100.0).step(10.0));
+    }
+
+    #[test]
+    fn presses_off_the_track_or_modified_are_ignored() {
+        let mut s = SliderState::new(0.0, 10.0, 5.0);
+        let track = Rect::new(2, 0, 10, 1);
+        let left = MouseButton::Left;
+        assert_eq!(
+            s.handle_mouse(&mouse(MouseKind::Down(left), 1), track),
+            InputOutcome::Ignored
+        );
+        assert_eq!(
+            s.handle_mouse(&mouse(MouseKind::Down(left), 12), track),
+            InputOutcome::Ignored
+        );
+        let mut shifted = crate::event::Mouse::at(MouseKind::Down(left), 4, 0);
+        shifted.shift = true;
+        assert_eq!(
+            s.handle_mouse(&Event::Mouse(shifted), track),
+            InputOutcome::Ignored
+        );
+        assert_eq!(
+            s.handle_mouse(&mouse(MouseKind::Down(MouseButton::Right), 4), track),
+            InputOutcome::Ignored
+        );
+        assert_eq!(
+            s.handle_mouse(&mouse(MouseKind::Down(left), 4), Rect::ZERO),
+            InputOutcome::Ignored
+        );
+        assert!(!s.is_dragging());
+    }
+
+    #[test]
+    fn track_probe_excludes_the_label_and_clicks_land_under_the_thumb() {
+        let theme = Theme::default();
+        let probe = RectProbe::new();
+        let mut state = SliderState::new(0.0, 20.0, 0.0).step(1.0);
+        let view = Slider::new(&state).label_text("20").track(&probe);
+        let _ = crate::testing::render(&view, 24, 1, &theme);
+        // " 20" takes three cells off the right.
+        assert_eq!(probe.rect(), Rect::new(0, 0, 21, 1));
+
+        // A click on any track cell puts the thumb on that cell.
+        for column in [0u16, 7, 13, 20] {
+            let down = mouse(MouseKind::Down(MouseButton::Left), column);
+            let _ = state.handle_mouse(&down, probe.rect());
+            let _ = state.handle_mouse(
+                &mouse(MouseKind::Up(MouseButton::Left), column),
+                probe.rect(),
+            );
+            let buf = crate::testing::render(&Slider::new(&state).label_text("20"), 24, 1, &theme);
+            assert_eq!(
+                buf[(column, 0)].symbol(),
+                "●",
+                "thumb under column {column}"
+            );
+        }
+
+        // A slider painted with no room resets the probe.
+        let _ = crate::testing::render(&view, 0, 1, &theme);
+        assert_eq!(probe.rect(), Rect::ZERO);
     }
 
     #[test]

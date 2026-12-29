@@ -1,5 +1,9 @@
 # Knowledge Log
 
+## 2026-12-29
+
+- [Architecture](specs/architecture.md) records that behavior is separable from drawing: host-drawn views reuse component state for keys, typeahead, clicks, and drags.
+
 ## 2026-12-28
 
 - [Adaptive charts](specs/charts.md) define an opt-in ChartSpec v1 interchange format with Channelkit and mirrored conformance examples.

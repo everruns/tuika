@@ -15,6 +15,14 @@ described in the release process begins with the entry below.
 
 ### Added
 
+- A host can draw an interactive component itself and keep its input.
+  `OptionHits::record` is public, so a host-drawn list feeds `handle_click`.
+  `SliderState::handle_mouse` follows a press and drag on the track, and
+  `Slider::track` records the track's cells into a `RectProbe` for it.
+  `Typeahead` and `SelectState::handle_typeahead` jump to the option whose
+  label starts with what the user types. The `restyle` example draws one list
+  and one slider three ways from the same state.
+
 - `tuika-charts` gains an opt-in `spec` feature for Channelkit ChartSpec v1.
   Parse bounded JSON with `ChartSpec::parse` and build a view with `Chart::from_spec`.
 
