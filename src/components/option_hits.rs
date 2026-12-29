@@ -115,7 +115,53 @@ impl OptionHits {
     }
 
     /// Record one painted option, clipped to what the surface can show.
-    pub(crate) fn record(&self, rect: Rect, clip: Rect, index: usize) {
+    ///
+    /// The built-in pickers call this as they paint. A view that draws its own
+    /// rows calls it too, so the same state's `handle_click` resolves clicks
+    /// against what that view painted: [`clear`](Self::clear) at the start of
+    /// `render`, then record each visible option's cells with
+    /// [`Surface::area`](crate::Surface::area) as `clip`. An option that lands
+    /// fully outside `clip` is not recorded, so it cannot be clicked.
+    ///
+    /// ```
+    /// use tuika::prelude::*;
+    ///
+    /// // A host-drawn list: one row per option, no caret, its own colors.
+    /// struct Rows<'a> {
+    ///     items: &'a [&'a str],
+    ///     state: &'a SelectState,
+    ///     hits: &'a OptionHits,
+    /// }
+    ///
+    /// impl View for Rows<'_> {
+    ///     fn measure(&self, available: Size, _ctx: &RenderCtx) -> Size {
+    ///         Size::new(available.width, self.items.len() as u16)
+    ///     }
+    ///
+    ///     fn render(&self, area: Rect, surface: &mut Surface, _ctx: &RenderCtx) {
+    ///         self.hits.clear();
+    ///         for (index, item) in self.items.iter().enumerate().take(area.height.into()) {
+    ///             let row = Rect::new(area.x, area.y + index as u16, area.width, 1);
+    ///             let style = if self.state.selected() == Some(index) {
+    ///                 Style::default().add_modifier(Modifier::REVERSED)
+    ///             } else {
+    ///                 Style::default()
+    ///             };
+    ///             surface.set_string(row.x, row.y, item, style);
+    ///             self.hits.record(row, surface.area(), index);
+    ///         }
+    ///     }
+    /// }
+    ///
+    /// let (items, hits, mut state) = (["Dublin", "Tokyo"], OptionHits::new(), SelectState::new());
+    /// let view = Rows { items: &items, state: &state, hits: &hits };
+    /// let _ = tuika::testing::render(&view, 10, 2, &Theme::default());
+    ///
+    /// let click = Event::Mouse(Mouse::at(MouseKind::Down(MouseButton::Left), 2, 1));
+    /// assert_eq!(state.handle_click(&click, 2, &hits, ClickAction::Highlight), InputOutcome::Changed);
+    /// assert_eq!(state.selected(), Some(1));
+    /// ```
+    pub fn record(&self, rect: Rect, clip: Rect, index: usize) {
         let visible = rect.intersection(clip);
         if !visible.is_empty() {
             self.0.borrow_mut().push((visible, index));

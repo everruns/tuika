@@ -65,7 +65,7 @@ impl RectProbe {
         element(Probe::new(view, self))
     }
 
-    fn set(&self, rect: Rect) {
+    pub(crate) fn set(&self, rect: Rect) {
         self.0.set(rect);
     }
 }

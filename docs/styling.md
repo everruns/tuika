@@ -200,6 +200,26 @@ The three sheets above, held still:
 Each is the [`examples/styling.rs`](../examples/styling.rs) scene under
 a different `StyleSheet`; see its `variants()` for the exact rules.
 
+## Drawing a component yourself
+
+Themes and stylesheets restyle the built-in views. When a design needs a
+different shape — dot leaders, a check on the chosen row, a segmented track —
+draw the component yourself and keep its behavior. Every interactive component
+keeps its input in a host-owned state (`SelectState`, `SliderState`,
+`TreeState`, `TextInputState`, …) whose handlers never touch the view, so a
+`View` of your own can paint from the same state:
+
+- **Keys** go to the state's `handle`/`handle_with` as before; `Typeahead`
+  adds type-to-jump to any list.
+- **Clicks** on a list resolve through `OptionHits`: record each row you paint
+  with `hits.record(rect, surface.area(), index)` and call `handle_click`.
+- **Drags** on a slider resolve through `SliderState::handle_mouse` against the
+  track's cells; wrap your track view in a `RectProbe` to know them.
+
+[`examples/restyle.rs`](../examples/restyle.rs) draws one region list and one
+slider three ways from a single state; keys, typeahead, clicks, and drags work
+in every panel.
+
 ## Regenerating the demos
 
 The GIFs are recorded from the styling example with

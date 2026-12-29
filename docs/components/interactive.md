@@ -248,6 +248,11 @@ in one click. `ClickConfirm` holds a one-click choice for a short highlight
 (150 ms by default) so the user sees the row they hit before the picker closes:
 arm it on `Submitted`, repaint, and poll it on each tick.
 
+A list you draw yourself records into the same handle: clear it at the start of
+`render`, then call `hits.record(row_rect, surface.area(), index)` for each row
+you paint. `handle_click` then resolves against your rows exactly as it does
+for `SelectList`.
+
 ```rust
 let hits = OptionHits::new(); // kept beside the state
 let list = SelectList::new(items, &state).hits(&hits);
@@ -278,6 +283,21 @@ let mut state = SelectViewportState::new();
 let window = state.resolve(items.len(), body_rows);
 let list = SelectList::new(items, state.selection()).visible_window(window);
 let outcome = state.handle_mouse(&event, item_count, body_bounds, window);
+```
+
+#### Type to jump
+
+`Typeahead` moves the highlight to the option whose label starts with what the
+user types: `s` reaches the first S, `sy` refines to Sydney, and pressing `s`
+again cycles through the S options. A one-second pause starts a new prefix
+(`Typeahead::timeout` changes it). Feed it the keys the list's other handler
+ignored, so `j`/`k` and digit aliases keep their meaning; a lone Space never
+reaches it. For any other indexed list, `feed` the key and `find` the index.
+
+```rust
+let mut typeahead = Typeahead::new(); // kept beside the state
+// In update, after `state.handle_with(...)` returned Ignored:
+state.handle_typeahead(&event, &mut typeahead, &labels, clock.now());
 ```
 
 ### `TreeList` + `TreeState`
@@ -524,7 +544,11 @@ view! { node(TabSelect::new(labels, &state)) }
 
 A one-row value picker over a numeric range with a filled track and thumb.
 `SliderState` clamps to `min..=max`, steps via the arrow keys (Home/End snap to
-the bounds), and `set_ratio` maps a click position to a value.
+the bounds), and `handle_mouse` follows a press and drag on the track: the first
+track cell is `min`, the last is `max`, and the drag keeps following the pointer
+off the track until the release. `Slider::track(&probe)` records the track's
+cells (the slider minus its label) into a `RectProbe` for it; a host-drawn track
+wraps itself with `probe.wrap(view)`. `set_ratio` sets a position directly.
 [API](https://docs.rs/tuika/latest/tuika/components/struct.Slider.html)
 
 <img src="../demos/slider.gif" width="880" alt="Slider demo">
@@ -532,8 +556,10 @@ the bounds), and `set_ratio` maps a click position to a value.
 ```rust
 use tuika::{Slider, SliderState, view};
 let mut state = SliderState::new(0.0, 100.0, 40.0).step(5.0);
+let track = RectProbe::new(); // kept beside the state
 state.handle(&event);
-view! { node(Slider::new(&state).label(&state)) }
+state.handle_mouse(&event, track.rect());
+view! { node(Slider::new(&state).label(&state).track(&track)) }
 ```
 
 ### `TextInput` + `TextInputState`
